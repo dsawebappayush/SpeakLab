@@ -613,17 +613,22 @@ function liveTokenPlugin(
         }
         const [code, resource] = (request.url ?? '/').split('?')[0].split('/').filter(Boolean)
         try {
-          // Creating, listing and viewing heatmaps is for teachers; opening a shared link is for students.
+          // Listing works for both roles. Creating and heatmaps are for teachers; opening one is for students.
+          const listRoute = request.method === 'GET' && !code
           const teacherRoute = !code || resource === 'heatmap'
-          if (teacherRoute && user.role !== 'teacher') {
+          if (!listRoute && teacherRoute && user.role !== 'teacher') {
             throw new StoreError('Only teacher accounts can manage assignments.', 403)
           }
           if (!teacherRoute && user.role !== 'student') {
             throw new StoreError('Sign in with a student account to take this viva.', 403)
           }
           const store = await storePromise
-          if (request.method === 'GET' && !code) {
-            sendJson(response, 200, { assignments: store.listAssignments(user.id) })
+          if (listRoute) {
+            sendJson(response, 200, {
+              assignments: user.role === 'teacher'
+                ? store.listAssignments(user.id)
+                : store.studentAssignments(user.id),
+            })
             return
           }
           if (request.method === 'POST' && !code) {

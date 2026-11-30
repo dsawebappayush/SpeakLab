@@ -58,6 +58,8 @@ export interface Assignment {
   classGrade: number | null
   concepts: string[]
   createdAt: string
+  // Only set on the student list: whether this student has finished the assignment.
+  completed?: boolean
 }
 
 export interface AssignmentHeatmap {

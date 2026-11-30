@@ -50,9 +50,9 @@ Every account is either a **Student** or a **Teacher**, chosen once on the **Cre
 
 **Do a viva your teacher assigned**
 
-1. Open the link your teacher shared (it looks like `http://<host>/?assign=AbC12xYz`).
-2. Sign in with your **Student** account (or create one). A new viva opens with the chapter already filled in.
-   If you're signed in as a teacher, the link does nothing; sign out and use a student account.
+1. Sign in with your **Student** account. Every assignment a teacher has created appears in the left sidebar under **Assignments**. Ones you have finished are marked **✓ Done**.
+2. Click an assignment. A new viva opens with the chapter and concepts already filled in.
+   (Or open the link your teacher shared, which looks like `http://<host>/?assign=AbC12xYz`. It does the same thing. If you're signed in as a teacher, the link does nothing; sign out and use a student account.)
 3. Click **Start Viva** and answer as usual. Your teacher sees your results when you finish.
 
 ### For teachers: assign a viva and see class results
@@ -69,7 +69,9 @@ Every account is either a **Student** or a **Teacher**, chosen once on the **Cre
      Heating effect of current
      ```
      Leave it blank to use a default set of five concepts.
-3. Click **Create assignment link**, then **Copy link** and send it to your class (WhatsApp, email, LMS…).
+3. Click **Create assignment link**. The assignment is live straight away: **every student account sees it under Assignments** in their sidebar, so you don't have to send anything.
+   You can also click **Copy link** and send it (WhatsApp, email, LMS…). If copying isn't allowed in your browser, select the link in the box and press Ctrl/Cmd + C.
+   The link uses the address you opened SpeakLab with. For students on other devices, open SpeakLab using an address they can reach (for example `http://192.168.1.20:5173`, with the app started using `npm run dev -- --host` or Docker Compose), not `localhost`.
 4. Click the assignment name to open the **Class concept mastery** heatmap:
    - each **row** is a student (by account email), each **column** is a concept
    - 🟩 green = defended · 🟨 amber = needs work · ⬜ grey = not reached yet
@@ -78,7 +80,7 @@ Every account is either a **Student** or a **Teacher**, chosen once on the **Cre
 
 ### FAQ
 
-- **A student isn't in the heatmap.** Students appear only after they finish at least one session from the link (by saying they're done or clicking **Finish practice**).
+- **A student isn't in the heatmap.** Students appear only after they finish at least one session of that assignment (by saying they're done or clicking **Finish practice**) and answer at least one concept question.
 - **What does a heatmap cell show?** The student's latest result for that concept.
 - **Does a retry give XP?** Yes. A retry is a short session and earns XP with the usual formula.
 - **Where is this data stored?** In the same local SQLite database as everything else. The new tables (`concept_mastery`, `assignments`, `assignment_results`) are created automatically when the app starts; you don't need to run a migration.

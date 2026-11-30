@@ -3,6 +3,7 @@ import type { Language } from './content'
 import {
   createChat,
   getCurrentUser,
+  listAssignments,
   listChats,
   loadAssignment,
   loadChat,
@@ -16,6 +17,7 @@ import {
   signIn,
   signOut,
   signUp,
+  type Assignment,
   type ChatMessage,
   type ChatSummary,
   type DueConcept,
@@ -32,6 +34,7 @@ import { VivaSetupConsole } from './components/VivaSetupConsole'
 import { VivaRoomDashboard } from './components/VivaRoomDashboard'
 import { VivaScorecard } from './components/VivaScorecard'
 import { ReviewQueue } from './components/ReviewQueue'
+import { AssignmentList } from './components/AssignmentList'
 import { TeacherPanel } from './components/TeacherPanel'
 import {
   TURN_SCORES,
@@ -218,6 +221,9 @@ const ui = {
     retryAnswer: 'Your retry',
     turnScore: 'Turn score',
     reviewDue: 'Due for review',
+    assignments: 'Assignments',
+    assignmentDone: 'Done',
+    assignmentClass: 'Class',
     accountType: 'I am a',
     studentRole: 'Student',
     teacherRole: 'Teacher',
@@ -383,6 +389,9 @@ const ui = {
     retryAnswer: 'आपका नया जवाब',
     turnScore: 'जवाब का स्कोर',
     reviewDue: 'दोहराने का समय',
+    assignments: 'असाइनमेंट',
+    assignmentDone: 'पूरा',
+    assignmentClass: 'कक्षा',
     accountType: 'मैं हूँ',
     studentRole: 'विद्यार्थी',
     teacherRole: 'शिक्षक',
@@ -481,6 +490,7 @@ function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   const [dueConcepts, setDueConcepts] = useState<DueConcept[]>([])
+  const [assignments, setAssignments] = useState<Assignment[]>([])
   const connectionRef = useRef<LivePracticeConnection | null>(null)
   const farewellTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const farewellDetectedRef = useRef(false)
@@ -677,6 +687,16 @@ function App() {
     } catch (error) {
       setSessionError(error instanceof Error ? error.message : text.chatError)
     }
+  }
+
+  function openAssignment(assignment: Assignment) {
+    return createNewChat('viva', {
+      topic: assignment.topic,
+      subject: assignment.subject,
+      classGrade: assignment.classGrade,
+      concepts: assignment.concepts,
+      assignmentCode: assignment.code,
+    })
   }
 
   async function selectChat(chatId: string) {
@@ -1046,9 +1066,14 @@ function App() {
                 .slice(0, 30)
                 .map(([label, status]) => ({ label: label.slice(0, 120), status })),
             })
-            const [accountProgress, due] = await Promise.all([loadProgress(), loadDueConcepts()])
+            const [accountProgress, due, assignmentList] = await Promise.all([
+              loadProgress(),
+              loadDueConcepts(),
+              listAssignments(),
+            ])
             setAccountXp(accountProgress.totalXp)
             setDueConcepts(due)
+            setAssignments(assignmentList)
             const completedState: VivaState = {
               ...(vivaStateRef.current ?? nextState),
               stage: 'scorecard',
@@ -1158,6 +1183,7 @@ function App() {
       setActiveChatId(null)
       setChats([])
       setDueConcepts([])
+      setAssignments([])
       setCurrentVivaState(null)
       setCurrentConversation([])
       setAccountXp(0)
@@ -1205,10 +1231,15 @@ function App() {
     if (!userId || user?.role === 'teacher') return
     let active = true
     void (async () => {
-      const [chatList, due] = await Promise.all([listChats(), loadDueConcepts()])
+      const [chatList, due, assignmentList] = await Promise.all([
+        listChats(),
+        loadDueConcepts(),
+        listAssignments(),
+      ])
       if (!active) return
       setChats(chatList)
       setDueConcepts(due)
+      setAssignments(assignmentList)
       if (chatList.length) {
         const [latest, chatProgress, accountProgress] = await Promise.all([
           loadChat(chatList[0].id),
@@ -1253,13 +1284,7 @@ function App() {
         window.history.replaceState(null, '', window.location.pathname)
         const assignment = await loadAssignment(assignCode)
         if (!active) return
-        await createNewChat('viva', {
-          topic: assignment.topic,
-          subject: assignment.subject,
-          classGrade: assignment.classGrade,
-          concepts: assignment.concepts,
-          assignmentCode: assignment.code,
-        })
+        await openAssignment(assignment)
       }
     })().catch((error: unknown) => {
       if (active) setSessionError(error instanceof Error ? error.message : 'Could not load your SpeakLab sessions.')
@@ -1341,6 +1366,12 @@ function App() {
               labels={vivaUi}
               onNew={(type) => void createNewChat(type)}
               onSelect={(chatId) => void selectChat(chatId)}
+            />
+            <AssignmentList
+              assignments={assignments}
+              labels={{ title: text.assignments, done: text.assignmentDone, classLabel: text.assignmentClass }}
+              disabled={isPracticeActive}
+              onOpen={(assignment) => void openAssignment(assignment)}
             />
             <ReviewQueue
               due={dueConcepts}

@@ -12,7 +12,7 @@ const copy = {
   en: {
     eyebrow: 'Teacher dashboard',
     title: 'Assign a chapter viva',
-    description: 'Create a viva, share the link with your class, and see which concepts each student has defended.',
+    description: 'Create a viva and every student account sees it under Assignments straight away. You can also share the link. Then see which concepts each student has defended.',
     topic: 'Chapter or topic',
     subject: 'Subject',
     classGrade: 'NCERT class',
@@ -23,6 +23,8 @@ const copy = {
     none: 'No assignments yet.',
     copyLink: 'Copy link',
     copied: 'Copied',
+    copyFailed: 'Could not copy automatically. Select the link in the box and copy it (Ctrl/Cmd + C).',
+    created: 'Assignment created. All students can now see it under Assignments in their sidebar.',
     heatmap: 'Class concept mastery',
     student: 'Student',
     classRow: 'Class defended',
@@ -32,7 +34,7 @@ const copy = {
   hi: {
     eyebrow: 'शिक्षक डैशबोर्ड',
     title: 'अध्याय वाइवा सौंपें',
-    description: 'वाइवा बनाएँ, लिंक कक्षा से साझा करें और देखें कि हर विद्यार्थी ने कौन-सी अवधारणाएँ समझाईं।',
+    description: 'वाइवा बनाएँ, और हर विद्यार्थी को यह तुरंत असाइनमेंट सूची में दिखेगा। आप लिंक भी साझा कर सकते हैं। फिर देखें कि हर विद्यार्थी ने कौन-सी अवधारणाएँ समझाईं।',
     topic: 'अध्याय या विषय',
     subject: 'विषय',
     classGrade: 'NCERT कक्षा',
@@ -43,6 +45,8 @@ const copy = {
     none: 'अभी कोई असाइनमेंट नहीं।',
     copyLink: 'लिंक कॉपी करें',
     copied: 'कॉपी हुआ',
+    copyFailed: 'अपने-आप कॉपी नहीं हो सका। बॉक्स में लिंक चुनकर कॉपी करें (Ctrl/Cmd + C)।',
+    created: 'असाइनमेंट बन गया। सभी विद्यार्थी इसे अपनी साइडबार में असाइनमेंट के अंतर्गत देख सकते हैं।',
     heatmap: 'कक्षा की अवधारणा महारत',
     student: 'विद्यार्थी',
     classRow: 'कक्षा में समझाया',
@@ -74,6 +78,7 @@ export function TeacherPanel({ language }: TeacherPanelProps) {
   const [copiedCode, setCopiedCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
 
   const showHeatmap = async (code: string) => {
     setError('')
@@ -98,6 +103,7 @@ export function TeacherPanel({ language }: TeacherPanelProps) {
     event.preventDefault()
     setBusy(true)
     setError('')
+    setNotice('')
     try {
       const assignment = await createAssignment({
         topic,
@@ -108,6 +114,7 @@ export function TeacherPanel({ language }: TeacherPanelProps) {
       setAssignments((items) => [assignment, ...items])
       setTopic('')
       setConcepts('')
+      setNotice(text.created)
       await showHeatmap(assignment.code)
     } catch (createError) {
       setError(createError instanceof Error ? createError.message : 'Could not create the assignment.')
@@ -117,13 +124,21 @@ export function TeacherPanel({ language }: TeacherPanelProps) {
   }
 
   async function copyLink(code: string) {
+    setError('')
+    let copied = false
     try {
       await navigator.clipboard.writeText(assignmentLink(code))
-      setCopiedCode(code)
+      copied = true
     } catch {
-      // Clipboard access can be blocked; the link stays selectable in the box beside the button.
-      setCopiedCode('')
+      // navigator.clipboard is unavailable on plain-http addresses other than localhost; copy from the box instead.
+      const input = document.getElementById(`assignment-link-${code}`)
+      if (input instanceof HTMLInputElement) {
+        input.select()
+        copied = document.execCommand('copy')
+      }
     }
+    setCopiedCode(copied ? code : '')
+    if (!copied) setError(text.copyFailed)
   }
 
   const students = heatmap?.students ?? []
@@ -151,6 +166,7 @@ export function TeacherPanel({ language }: TeacherPanelProps) {
         <button type="submit" className="viva-primary-button" disabled={busy}>{busy ? '…' : text.create}</button>
       </form>
       {error && <p className="chat-error" role="alert">{error}</p>}
+      {notice && <p className="teacher-notice" role="status">{notice}</p>}
 
       <h2 className="teacher-section-title">{text.assignments}</h2>
       {assignments.length === 0 && <p className="teacher-muted">{text.none}</p>}
@@ -161,7 +177,7 @@ export function TeacherPanel({ language }: TeacherPanelProps) {
               <strong>{assignment.topic}</strong>
               <span>{[assignment.subject, assignment.classGrade ? `${text.classGrade} ${assignment.classGrade}` : ''].filter(Boolean).join(' · ')}</span>
             </button>
-            <input readOnly value={assignmentLink(assignment.code)} onFocus={(event) => event.currentTarget.select()} />
+            <input id={`assignment-link-${assignment.code}`} readOnly value={assignmentLink(assignment.code)} onFocus={(event) => event.currentTarget.select()} />
             <button type="button" className="teacher-secondary-button" onClick={() => void copyLink(assignment.code)}>
               {copiedCode === assignment.code ? text.copied : text.copyLink}
             </button>

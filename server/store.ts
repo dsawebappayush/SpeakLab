@@ -655,6 +655,16 @@ export class Store {
     return this.assignmentRows('teacher_id = ?', [teacherId]).map((row) => row.assignment)
   }
 
+  // Every student sees every assignment, marked completed once they have a recorded result for it.
+  studentAssignments(userId: string): Array<Assignment & { completed: boolean }> {
+    const completed = new Set(this.rows<{ assignment_id: string }>(
+      'SELECT DISTINCT assignment_id FROM assignment_results WHERE user_id = ?',
+      [userId],
+    ).map((row) => row.assignment_id))
+    return this.assignmentRows('1 = 1', [])
+      .map((row) => ({ ...row.assignment, completed: completed.has(row.id) }))
+  }
+
   assignmentHeatmap(teacherId: string, code: string): AssignmentHeatmap {
     const row = this.assignmentRows('code = ? AND teacher_id = ?', [code, teacherId])[0]
     if (!row) throw new StoreError('Assignment not found.', 404)

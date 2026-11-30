@@ -2527,3 +2527,12 @@
     flex-direction: column;
   }
 }
+
+.teacher-notice {
+  margin: 0;
+  padding: 10px 12px;
+  color: #2f5d47;
+  border-radius: 9px;
+  background: #e9f4e4;
+  font-size: 11px;
+}
