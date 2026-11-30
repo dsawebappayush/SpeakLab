@@ -2,6 +2,72 @@
 
 SpeakLab is a voice-first practice space for viva preparation, everyday speaking drills, and building confidence. Choose an oral exam or a relaxed speaking practice, set a goal, and track your progress and XP across sessions.
 
+## How to use SpeakLab
+
+### Quick start (5 minutes)
+
+1. Start the app (see [Run locally](#run-locally)) and open [http://localhost:5173](http://localhost:5173).
+2. Click **Create account**, enter an email and a password (10+ characters).
+3. Click **+ New Viva**, type a topic (for example `Class 10 electricity`), and click **Start Viva**.
+4. Allow microphone access and answer the examiner's questions out loud.
+5. Say “I’m done for today” or click **Finish practice** to get your scorecard.
+
+### For students: practise, retry, and review
+
+**Retry a question you got wrong**
+
+1. After a viva ends, scroll down the scorecard to the **↻ Practice loop** card. It shows the question you found hardest and what you answered.
+2. Click **Retry this exact question**. SpeakLab asks the same question again. Answer it once; the session ends on its own after the feedback.
+3. The card now shows three boxes side by side:
+
+   | Your previous answer | Your retry | Model answer |
+   |---|---|---|
+   | what you said first, with its turn score | what you said this time, with the score change (for example `+2`) | a short ideal answer |
+
+   Turn scores: **0** Incorrect · **1** Hand-wavy · **2** Partial · **3** Solid.
+4. Not happy yet? Click **Retry this exact question** again. Each retry is compared with your last attempt.
+
+**Come back to weak concepts later**
+
+- SpeakLab remembers every concept you worked on, across all sessions.
+- A concept you struggled with comes back **the next day**. A concept you explained well comes back after **3, 7, 14, then 30 days**, so you don't forget it.
+- When something is due, it appears in the left sidebar under **Due for review**. Click the topic to start a short viva on just those concepts.
+
+**Do a viva your teacher assigned**
+
+1. Open the link your teacher shared (it looks like `http://<host>/?assign=AbC12xYz`).
+2. Sign in or create an account. A new viva opens with the chapter already filled in.
+3. Click **Start Viva** and answer as usual. Your teacher sees your results when you finish.
+
+### For teachers: assign a viva and see class results
+
+1. Sign in with any account and click **▦ Teacher mode** at the bottom of the left sidebar.
+2. Fill in the form:
+   - **Chapter or topic** (required), for example `Class 10 Electricity`
+   - **Subject** and **NCERT class** (optional)
+   - **Concepts to check**: one per line, up to 8, for example:
+     ```text
+     Ohm's law
+     Resistance in series
+     Resistance in parallel
+     Heating effect of current
+     ```
+     Leave it blank to use a default set of five concepts.
+3. Click **Create assignment link**, then **Copy link** and send it to your class (WhatsApp, email, LMS…).
+4. Click the assignment name to open the **Class concept mastery** heatmap:
+   - each **row** is a student (by account email), each **column** is a concept
+   - 🟩 green = defended · 🟨 amber = needs work · ⬜ grey = not reached yet
+   - the bottom **Class defended** row shows what percentage of students defended each concept, so you can see which concept to re-teach
+5. Reopen **Teacher mode** any time to refresh the heatmap. Click **Back to practice** to return to your own vivas.
+
+### FAQ
+
+- **A student isn't in the heatmap.** Students appear only after they finish at least one session from the link (by saying they're done or clicking **Finish practice**).
+- **What does a heatmap cell show?** The student's latest result for that concept.
+- **Does a retry give XP?** Yes. A retry is a short session and earns XP with the usual formula.
+- **Where is this data stored?** In the same local SQLite database as everything else. The new tables (`concept_mastery`, `assignments`, `assignment_results`) are created automatically when the app starts; you don't need to run a migration.
+- **Who can be a teacher?** Any account. Teachers see the email address of each student who completed their assignment.
+
 ## Run locally
 
 Use Node.js 20.19+ or 22.12+.

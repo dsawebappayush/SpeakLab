@@ -14,6 +14,18 @@ export interface VivaConcept {
   status: ConceptStatus
 }
 
+// The weakest answered question in a viva, kept so the learner can retry it.
+export interface VivaRetry {
+  question: string
+  conceptId: string
+  answer: string
+  verdict: TurnVerdict
+  retryAnswer?: string
+  retryVerdict?: TurnVerdict
+}
+
+export const TURN_SCORES: Record<TurnVerdict, number> = { INCORRECT: 0, HAND_WAVY: 1, PARTIAL: 2, SOLID: 3 }
+
 export interface VivaState {
   stage: VivaStage
   practiceType?: PracticeType
@@ -39,6 +51,10 @@ export interface VivaState {
   summary: string
   startedAt: string | null
   completedAt: string | null
+  retry?: VivaRetry
+  // Teacher assignments and review sessions keep their concept list instead of the model's plan.
+  fixedConcepts?: boolean
+  assignmentCode?: string
 }
 
 export interface VivaGrounding {
@@ -57,6 +73,7 @@ export interface VivaLaunchOptions {
   sourceMode: SourceMode
   sourceClass: number | null
   concepts: VivaConcept[]
+  retryQuestion?: string
 }
 
 export function createSetupVivaState(practiceType: PracticeType, practiceLanguage: Language = 'en'): VivaState {
@@ -121,6 +138,25 @@ export function createVivaConcepts(topic: string): VivaConcept[] {
   ]
 }
 
+export function conceptsFromLabels(labels: string[]): VivaConcept[] {
+  return labels.map((label, index) => ({ id: `concept-${index + 1}`, label, status: 'unprobed' }))
+}
+
+const VERDICTS = ['SOLID', 'HAND_WAVY', 'PARTIAL', 'INCORRECT']
+
+function isVivaRetry(value: unknown): value is VivaRetry {
+  if (typeof value !== 'object' || value === null) return false
+  const retry = value as Record<string, unknown>
+  return (
+    typeof retry.question === 'string' &&
+    typeof retry.conceptId === 'string' &&
+    typeof retry.answer === 'string' &&
+    VERDICTS.includes(String(retry.verdict)) &&
+    (retry.retryAnswer === undefined || typeof retry.retryAnswer === 'string') &&
+    (retry.retryVerdict === undefined || VERDICTS.includes(String(retry.retryVerdict)))
+  )
+}
+
 export function isVivaState(value: unknown): value is VivaState {
   if (typeof value !== 'object' || value === null) return false
   const state = value as Record<string, unknown>
@@ -157,6 +193,10 @@ export function isVivaState(value: unknown): value is VivaState {
     typeof state.modelFix === 'string' &&
     typeof state.summary === 'string' &&
     (typeof state.startedAt === 'string' || state.startedAt === null) &&
-    (typeof state.completedAt === 'string' || state.completedAt === null)
+    (typeof state.completedAt === 'string' || state.completedAt === null) &&
+    (state.retry === undefined || isVivaRetry(state.retry)) &&
+    (state.fixedConcepts === undefined || typeof state.fixedConcepts === 'boolean') &&
+    (state.assignmentCode === undefined ||
+      (typeof state.assignmentCode === 'string' && state.assignmentCode.length <= 40))
   )
 }

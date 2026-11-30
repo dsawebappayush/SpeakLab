@@ -694,7 +694,9 @@ export async function connectLivePractice(
     microphoneSource.connect(microphoneProcessor)
     microphoneProcessor.connect(mutedOutput)
     mutedOutput.connect(inputContext.destination)
-    const openingPrompt = topic.trim()
+    const openingPrompt = vivaOptions?.retryQuestion
+      ? `Retry drill. Ask the learner exactly this question, word for word, and nothing else: "${vivaOptions.retryQuestion}"`
+      : topic.trim()
       ? vivaOptions?.practiceType === 'speaking'
         ? `Continue the learner's speaking practice on: ${topic}. Start with a natural prompt that gets them talking. Follow the selected practice style.`
         : `Begin the viva now. The learner wants to practise: ${topic}. Ask one useful opening question, then follow the selected examiner mode and concept tracker.`

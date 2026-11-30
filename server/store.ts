@@ -2,7 +2,7 @@ import { randomBytes, randomUUID, scryptSync, timingSafeEqual, createHash } from
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import initSqlJs, { type Database, type SqlValue } from 'sql.js'
-import { isVivaState, type VivaState } from '../src/viva'
+import { createVivaConcepts, isVivaState, type VivaState } from '../src/viva'
 
 export interface User {
   id: string
@@ -38,6 +38,32 @@ export interface PracticeRecord {
   createdAt: string
 }
 
+export interface PracticeConcept {
+  label: string
+  status: 'probing' | 'defended'
+}
+
+export interface DueConcept {
+  topic: string
+  label: string
+  strength: number
+  dueAt: string
+}
+
+export interface Assignment {
+  code: string
+  topic: string
+  subject: string
+  classGrade: number | null
+  concepts: string[]
+  createdAt: string
+}
+
+export interface AssignmentHeatmap {
+  assignment: Assignment
+  students: Array<{ email: string; cells: Record<string, 'probing' | 'defended'> }>
+}
+
 export interface AccountSession {
   user: User
   token: string
@@ -56,6 +82,13 @@ interface StoredUser extends User {
 
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const DAY_MS = 24 * 60 * 60 * 1000
+// Days until a concept comes back: weak concepts after 1 day, defended ones progressively later.
+const REVIEW_INTERVAL_DAYS = [1, 3, 7, 14, 30]
+
+export function conceptKey(label: string): string {
+  return label.trim().toLocaleLowerCase().replace(/\s+/g, ' ')
+}
 
 function makeChatTitle(prompt: string): string {
   const withoutFillers = prompt
@@ -154,6 +187,35 @@ export class Store {
         created_at TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS practice_user_created ON practice_sessions(user_id, created_at);
+      CREATE TABLE IF NOT EXISTS concept_mastery (
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        topic_key TEXT NOT NULL,
+        concept_key TEXT NOT NULL,
+        topic TEXT NOT NULL,
+        label TEXT NOT NULL,
+        strength INTEGER NOT NULL,
+        due_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (user_id, topic_key, concept_key)
+      );
+      CREATE TABLE IF NOT EXISTS assignments (
+        id TEXT PRIMARY KEY,
+        code TEXT NOT NULL UNIQUE,
+        teacher_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        topic TEXT NOT NULL,
+        subject TEXT NOT NULL,
+        class_grade INTEGER,
+        concepts_json TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS assignment_results (
+        assignment_id TEXT NOT NULL REFERENCES assignments(id) ON DELETE CASCADE,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        concept_key TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('probing', 'defended')),
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (assignment_id, user_id, concept_key)
+      );
     `)
     const chatColumns = database.exec('PRAGMA table_info(chats)')[0]?.values ?? []
     if (!chatColumns.some((column) => column[1] === 'viva_state_json')) {
@@ -433,6 +495,7 @@ export class Store {
     userId: string,
     chatId: string,
     record: PracticeRecord,
+    concepts: PracticeConcept[] = [],
   ): void {
     const chat = this.rows<{ id: string }>(
       'SELECT id FROM chats WHERE id = ? AND user_id = ?',
@@ -459,8 +522,148 @@ export class Store {
           record.createdAt,
         ],
       )
+      // Only the first save of a practice counts towards mastery; retries of the same request are ignored.
+      if (this.database.getRowsModified() > 0) this.recordConcepts(userId, chatId, concepts, record.createdAt)
       this.run('UPDATE chats SET updated_at = ? WHERE id = ?', [record.createdAt, chatId])
     })
+  }
+
+  private recordConcepts(userId: string, chatId: string, concepts: PracticeConcept[], now: string): void {
+    const viva = this.chat(userId, chatId)?.chat.viva
+    if (!viva || viva.practiceType === 'speaking' || !viva.topic.trim()) return
+    const topic = viva.topic.trim().slice(0, 200)
+    const assignmentId = viva.assignmentCode
+      ? this.rows<{ id: string }>('SELECT id FROM assignments WHERE code = ?', [viva.assignmentCode])[0]?.id
+      : undefined
+    for (const concept of concepts) {
+      const key = conceptKey(concept.label)
+      const existing = this.rows<{ strength: number }>(
+        'SELECT strength FROM concept_mastery WHERE user_id = ? AND topic_key = ? AND concept_key = ?',
+        [userId, conceptKey(topic), key],
+      )[0]
+      const strength = concept.status === 'defended' ? (existing?.strength ?? 0) + 1 : 0
+      const days = REVIEW_INTERVAL_DAYS[Math.min(strength, REVIEW_INTERVAL_DAYS.length - 1)]
+      const dueAt = new Date(Date.parse(now) + days * DAY_MS).toISOString()
+      this.run(
+        `INSERT INTO concept_mastery
+         (user_id, topic_key, concept_key, topic, label, strength, due_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (user_id, topic_key, concept_key) DO UPDATE SET
+           label = excluded.label, strength = excluded.strength,
+           due_at = excluded.due_at, updated_at = excluded.updated_at`,
+        [userId, conceptKey(topic), key, topic, concept.label.trim(), strength, dueAt, now],
+      )
+      if (assignmentId) {
+        this.run(
+          `INSERT INTO assignment_results (assignment_id, user_id, concept_key, status, updated_at)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT (assignment_id, user_id, concept_key) DO UPDATE SET
+             status = excluded.status, updated_at = excluded.updated_at`,
+          [assignmentId, userId, key, concept.status, now],
+        )
+      }
+    }
+  }
+
+  dueConcepts(userId: string): DueConcept[] {
+    return this.rows<{ topic: string; label: string; strength: number; due_at: string }>(
+      `SELECT topic, label, strength, due_at FROM concept_mastery
+       WHERE user_id = ? AND due_at <= ? ORDER BY due_at LIMIT 40`,
+      [userId, new Date().toISOString()],
+    ).map((row) => ({ topic: row.topic, label: row.label, strength: row.strength, dueAt: row.due_at }))
+  }
+
+  createAssignment(
+    teacherId: string,
+    input: { topic: string; subject: string; classGrade: number | null; concepts: string[] },
+  ): Assignment {
+    const topic = input.topic.trim()
+    if (topic.length < 2 || topic.length > 200) {
+      throw new StoreError('Assignment topic must be between 2 and 200 characters.', 400)
+    }
+    const labels = [...new Map(input.concepts
+      .map((label) => label.trim())
+      .filter((label) => label.length > 0 && label.length <= 80)
+      .map((label) => [conceptKey(label), label] as const)).values()].slice(0, 8)
+    const assignment: Assignment = {
+      code: randomBytes(6).toString('base64url'),
+      topic,
+      subject: input.subject.trim().slice(0, 100),
+      classGrade: input.classGrade,
+      concepts: labels.length ? labels : createVivaConcepts(topic).map((concept) => concept.label),
+      createdAt: new Date().toISOString(),
+    }
+    this.transaction(() => {
+      this.run(
+        `INSERT INTO assignments (id, code, teacher_id, topic, subject, class_grade, concepts_json, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          randomUUID(),
+          assignment.code,
+          teacherId,
+          assignment.topic,
+          assignment.subject,
+          assignment.classGrade,
+          JSON.stringify(assignment.concepts),
+          assignment.createdAt,
+        ],
+      )
+    })
+    return assignment
+  }
+
+  private assignmentRows(where: string, params: SqlValue[]): Array<{ id: string; assignment: Assignment }> {
+    return this.rows<{
+      id: string
+      code: string
+      topic: string
+      subject: string
+      class_grade: number | null
+      concepts_json: string
+      created_at: string
+    }>(
+      `SELECT id, code, topic, subject, class_grade, concepts_json, created_at
+       FROM assignments WHERE ${where} ORDER BY created_at DESC`,
+      params,
+    ).map((row) => ({
+      id: row.id,
+      assignment: {
+        code: row.code,
+        topic: row.topic,
+        subject: row.subject,
+        classGrade: row.class_grade,
+        concepts: JSON.parse(row.concepts_json) as string[],
+        createdAt: row.created_at,
+      },
+    }))
+  }
+
+  assignment(code: string): Assignment | null {
+    return this.assignmentRows('code = ?', [code])[0]?.assignment ?? null
+  }
+
+  listAssignments(teacherId: string): Assignment[] {
+    return this.assignmentRows('teacher_id = ?', [teacherId]).map((row) => row.assignment)
+  }
+
+  assignmentHeatmap(teacherId: string, code: string): AssignmentHeatmap {
+    const row = this.assignmentRows('code = ? AND teacher_id = ?', [code, teacherId])[0]
+    if (!row) throw new StoreError('Assignment not found.', 404)
+    const students = new Map<string, Record<string, 'probing' | 'defended'>>()
+    for (const result of this.rows<{ email: string; concept_key: string; status: 'probing' | 'defended' }>(
+      `SELECT users.email, assignment_results.concept_key, assignment_results.status
+       FROM assignment_results JOIN users ON users.id = assignment_results.user_id
+       WHERE assignment_results.assignment_id = ? ORDER BY users.email`,
+      [row.id],
+    )) {
+      const cells = students.get(result.email) ?? {}
+      cells[result.concept_key] = result.status
+      students.set(result.email, cells)
+    }
+    return {
+      assignment: row.assignment,
+      students: [...students].map(([email, cells]) => ({ email, cells })),
+    }
   }
 
   progress(userId: string, chatId?: string): { totalXp: number; sessions: PracticeRecord[] } {

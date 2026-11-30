@@ -36,6 +36,32 @@ export interface PracticeRecord {
   createdAt: string
 }
 
+export interface PracticeConcept {
+  label: string
+  status: 'probing' | 'defended'
+}
+
+export interface DueConcept {
+  topic: string
+  label: string
+  strength: number
+  dueAt: string
+}
+
+export interface Assignment {
+  code: string
+  topic: string
+  subject: string
+  classGrade: number | null
+  concepts: string[]
+  createdAt: string
+}
+
+export interface AssignmentHeatmap {
+  assignment: Assignment
+  students: Array<{ email: string; cells: Record<string, 'probing' | 'defended'> }>
+}
+
 export interface Progress {
   totalXp: number
   sessions: PracticeRecord[]
@@ -101,7 +127,7 @@ export function saveChatMessages(chatId: string, messages: ChatMessage[]): Promi
 
 export function savePractice(
   chatId: string,
-  practice: Omit<PracticeRecord, 'xp' | 'createdAt'>,
+  practice: Omit<PracticeRecord, 'xp' | 'createdAt'> & { concepts: PracticeConcept[] },
 ): Promise<{ practice: PracticeRecord; progress: Progress }> {
   return request(`/api/chats/${encodeURIComponent(chatId)}/practice`, 'POST', practice)
 }
@@ -117,6 +143,32 @@ export function saveVivaState(chatId: string, viva: VivaState): Promise<{ ok: bo
 
 export function saveChatTitle(chatId: string, title: string): Promise<{ ok: boolean }> {
   return request(`/api/chats/${encodeURIComponent(chatId)}/title`, 'PUT', { title })
+}
+
+export async function loadDueConcepts(): Promise<DueConcept[]> {
+  const result = await request<{ due: DueConcept[] }>('/api/mastery')
+  return result.due
+}
+
+export async function listAssignments(): Promise<Assignment[]> {
+  const result = await request<{ assignments: Assignment[] }>('/api/assignments')
+  return result.assignments
+}
+
+export async function createAssignment(
+  input: Pick<Assignment, 'topic' | 'subject' | 'classGrade' | 'concepts'>,
+): Promise<Assignment> {
+  const result = await request<{ assignment: Assignment }>('/api/assignments', 'POST', input)
+  return result.assignment
+}
+
+export async function loadAssignment(code: string): Promise<Assignment> {
+  const result = await request<{ assignment: Assignment }>(`/api/assignments/${encodeURIComponent(code)}`)
+  return result.assignment
+}
+
+export function loadAssignmentHeatmap(code: string): Promise<AssignmentHeatmap> {
+  return request(`/api/assignments/${encodeURIComponent(code)}/heatmap`)
 }
 
 export function searchVivaGrounding(

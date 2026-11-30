@@ -4,7 +4,9 @@ import {
   createChat,
   getCurrentUser,
   listChats,
+  loadAssignment,
   loadChat,
+  loadDueConcepts,
   loadProgress,
   saveVivaState,
   saveChatTitle,
@@ -16,6 +18,8 @@ import {
   signUp,
   type ChatMessage,
   type ChatSummary,
+  type DueConcept,
+  type PracticeConcept,
   type Scorecard,
   type User,
 } from './chatApi'
@@ -26,7 +30,11 @@ import { VivaSessionRail } from './components/VivaSessionRail'
 import { VivaSetupConsole } from './components/VivaSetupConsole'
 import { VivaRoomDashboard } from './components/VivaRoomDashboard'
 import { VivaScorecard } from './components/VivaScorecard'
+import { ReviewQueue } from './components/ReviewQueue'
+import { TeacherPanel } from './components/TeacherPanel'
 import {
+  TURN_SCORES,
+  conceptsFromLabels,
   createVivaConcepts,
   createSetupVivaState,
   type PracticeType,
@@ -39,6 +47,14 @@ import './App.css'
 
 type Phase = 'ready' | 'connecting' | 'live' | 'debriefing' | 'completed' | 'error'
 type AuthMode = 'login' | 'register'
+
+interface ChatPreset {
+  topic: string
+  subject: string
+  classGrade: number | null
+  concepts: string[]
+  assignmentCode?: string
+}
 
 const ui = {
   en: {
@@ -195,6 +211,13 @@ const ui = {
     recentSessions: 'Recent sessions',
     noChats: 'No chats yet. Start one whenever you’re ready.',
     privacy: 'Your account and progress are stored in this app’s local SQLite database. Live audio is sent to Google Gemini.',
+    retryQuestion: 'Retry this exact question',
+    retryTitle: 'Practice loop',
+    previousAnswer: 'Your previous answer',
+    retryAnswer: 'Your retry',
+    turnScore: 'Turn score',
+    reviewDue: 'Due for review',
+    teacherMode: 'Teacher mode',
   },
   hi: {
     tagline: 'बोलकर सीखने की जगह',
@@ -350,6 +373,13 @@ const ui = {
     recentSessions: 'हाल के सत्र',
     noChats: 'अभी कोई चैट नहीं। जब चाहें नई चैट शुरू करें।',
     privacy: 'आपका खाता और प्रगति इस ऐप के SQLite डेटाबेस में सहेजे जाते हैं। लाइव ऑडियो Google Gemini को भेजा जाता है।',
+    retryQuestion: 'यही प्रश्न फिर से करें',
+    retryTitle: 'अभ्यास लूप',
+    previousAnswer: 'आपका पिछला जवाब',
+    retryAnswer: 'आपका नया जवाब',
+    turnScore: 'जवाब का स्कोर',
+    reviewDue: 'दोहराने का समय',
+    teacherMode: 'शिक्षक मोड',
   },
 } satisfies Record<Language, Record<string, string | string[]>>
 
@@ -442,6 +472,8 @@ function App() {
   const [aiConfigured, setAiConfigured] = useState<boolean | null>(null)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
+  const [dueConcepts, setDueConcepts] = useState<DueConcept[]>([])
+  const [teacherOpen, setTeacherOpen] = useState(false)
   const connectionRef = useRef<LivePracticeConnection | null>(null)
   const farewellTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const farewellDetectedRef = useRef(false)
@@ -456,6 +488,9 @@ function App() {
   const topicRef = useRef('')
   const practiceIdRef = useRef('')
   const vivaStateRef = useRef<VivaState | null>(null)
+  const retryModeRef = useRef(false)
+  const sessionStartIndexRef = useRef(0)
+  const touchedConceptsRef = useRef(new Map<string, PracticeConcept['status']>())
   const fileInputRef = useRef<HTMLInputElement>(null)
   const text = ui[language]
   const isPracticeActive = phase === 'connecting' || phase === 'live' || phase === 'debriefing'
@@ -587,7 +622,7 @@ function App() {
     }
   }
 
-  async function createNewChat(type: PracticeType = 'viva') {
+  async function createNewChat(type: PracticeType = 'viva', preset?: ChatPreset) {
     if (!user || isPracticeActive) return
     connectionRef.current?.close()
     connectionRef.current = null
@@ -603,7 +638,17 @@ function App() {
     }
     try {
       const chat = await createChat()
-      const setupState = createSetupVivaState(type, language)
+      const setupState: VivaState = preset
+        ? {
+            ...createSetupVivaState(type, language),
+            topic: preset.topic,
+            subject: preset.subject,
+            classGrade: preset.classGrade,
+            concepts: conceptsFromLabels(preset.concepts),
+            fixedConcepts: true,
+            assignmentCode: preset.assignmentCode,
+          }
+        : createSetupVivaState(type, language)
       await saveVivaState(chat.id, setupState)
       setChats((current) => [{ ...chat, viva: setupState }, ...current])
       activeChatIdRef.current = chat.id
@@ -611,11 +656,12 @@ function App() {
       setCurrentConversation([])
       setCurrentVivaState(setupState)
       setTimeLimitMinutesInput(null)
-      setSetupTopic('')
-      setSetupSubject('')
+      setSetupTopic(preset?.topic ?? '')
+      setSetupSubject(preset?.subject ?? '')
       setSetupPracticeLanguage(language)
-      setSelectedClass(null)
+      setSelectedClass(preset?.classGrade ?? null)
       setExaminerMode('supportive')
+      setTeacherOpen(false)
       setScorecard(null)
       setSessionError('')
       setUploadedPassages([])
@@ -628,6 +674,7 @@ function App() {
   }
 
   async function selectChat(chatId: string) {
+    setTeacherOpen(false)
     if (chatId === activeChatIdRef.current) {
       setSidebarOpen(false)
       return
@@ -699,11 +746,12 @@ function App() {
     if (fileInputRef.current) fileInputRef.current.value = ''
   }
 
-  async function startViva() {
+  async function startViva(retry = false) {
     const existing = vivaStateRef.current
     const topic = setupTopic.trim() || existing?.topic || ''
     const chatId = activeChatIdRef.current
-    if (!user || !chatId || isPracticeActive || isStartingViva) return
+    const retryTarget = retry ? existing?.retry : undefined
+    if (!user || !chatId || isPracticeActive || isStartingViva || (retry && !retryTarget)) return
     if (
       timeLimitMinutesInput !== null &&
       (!/^[1-9]\d*$/.test(timeLimitMinutesInput) ||
@@ -769,7 +817,20 @@ function App() {
       summary: existing?.summary ?? '',
       startedAt: existing?.startedAt ?? now,
       completedAt: null,
+      // A retry compares against the latest attempt; a normal session collects a fresh weakest question.
+      retry: retryTarget && {
+        question: retryTarget.question,
+        conceptId: retryTarget.conceptId,
+        answer: retryTarget.retryAnswer ?? retryTarget.answer,
+        verdict: retryTarget.retryVerdict ?? retryTarget.verdict,
+      },
+      fixedConcepts: existing?.fixedConcepts,
+      assignmentCode: existing?.assignmentCode,
     }
+    const launchConcepts = retryTarget
+      ? [concepts.find((concept) => concept.id === retryTarget.conceptId) ??
+          { id: retryTarget.conceptId, label: retryTarget.conceptId, status: 'probing' as const }]
+      : concepts.filter((concept) => concept.status !== 'defended').slice(0, 8)
     setCurrentVivaState(nextState)
     setChats((items) => items.map((chat) => chat.id === chatId ? { ...chat, viva: nextState } : chat))
     try {
@@ -789,6 +850,9 @@ function App() {
     coachTranscriptRef.current = ''
     farewellDetectedRef.current = false
     debriefRequestedRef.current = false
+    retryModeRef.current = Boolean(retryTarget)
+    sessionStartIndexRef.current = conversationRef.current.length
+    touchedConceptsRef.current = new Map()
     setThinkingUntil(0)
     setScorecard(null)
     setSessionTimerStartedAt(null)
@@ -798,7 +862,7 @@ function App() {
     try {
       const builtInPassages = topic && practiceType === 'viva' ? getBuiltInPassages(topic, language) : []
       const studyPassages = [...builtInPassages, ...uploadedPassages, ...ncertPassages]
-      const resumeMessages = existing?.stage === 'scorecard' ? conversationRef.current : []
+      const resumeMessages = existing?.stage === 'scorecard' && !retryTarget ? conversationRef.current : []
       const lastLearnerMessageIndex = resumeMessages.reduce(
         (lastIndex, message, index) => message.speaker === 'you' ? index : lastIndex,
         -1,
@@ -834,8 +898,11 @@ function App() {
           }
         },
         onPracticeGoal: ({ title, topic: practiceTopic }) => {
-          topicRef.current = practiceTopic
-          updateVivaState((current) => ({ ...current, topic: practiceTopic }))
+          // Assignment and review vivas keep their topic so mastery stays keyed to it.
+          if (!vivaStateRef.current?.fixedConcepts) {
+            topicRef.current = practiceTopic
+            updateVivaState((current) => ({ ...current, topic: practiceTopic }))
+          }
           setChats((items) => items.map((chat) => chat.id === chatId
             ? { ...chat, title }
             : chat))
@@ -857,14 +924,22 @@ function App() {
           }
         },
         onVivaPlan: (plan: VivaPlanUpdate) => {
-          updateVivaState((current) => ({
-            ...current,
-            concepts: plan.concepts,
-            activeConceptId: plan.concepts[0]?.id ?? current.activeConceptId,
-            currentQuestion: plan.firstQuestion,
-          }))
+          updateVivaState((current) => current.fixedConcepts
+            ? { ...current, currentQuestion: plan.firstQuestion }
+            : {
+                ...current,
+                concepts: plan.concepts,
+                activeConceptId: plan.concepts[0]?.id ?? current.activeConceptId,
+                currentQuestion: plan.firstQuestion,
+              })
         },
         onVivaUpdate: (update) => {
+          const learnerMessages = conversationRef.current
+            .slice(sessionStartIndexRef.current)
+            .filter((message) => message.speaker === 'you')
+          const answer = learnerMessages[learnerMessages.length - 1]?.text.trim().slice(0, 1000) ?? ''
+          // In a retry, ignore any report made before the learner has actually answered.
+          if (retryModeRef.current && !answer) return
           updateVivaState((current) => {
             const existingConcepts = current.concepts.some((concept) => concept.id === update.activeConceptId)
               ? current.concepts
@@ -882,8 +957,29 @@ function App() {
             const nextConcept = currentConcept?.status === 'defended'
               ? concepts.find((concept) => concept.status === 'unprobed')
               : currentConcept
+            if (currentConcept && currentConcept.status !== 'unprobed') {
+              touchedConceptsRef.current.set(currentConcept.label, currentConcept.status)
+            }
+            let retryState = current.retry
+            if (retryModeRef.current && retryState) {
+              retryState = { ...retryState, retryAnswer: answer, retryVerdict: update.turnVerdict }
+            } else if (
+              !retryModeRef.current &&
+              update.turnVerdict !== 'SOLID' &&
+              current.currentQuestion &&
+              answer &&
+              (!retryState || TURN_SCORES[update.turnVerdict] <= TURN_SCORES[retryState.verdict])
+            ) {
+              retryState = {
+                question: current.currentQuestion,
+                conceptId: update.activeConceptId,
+                answer,
+                verdict: update.turnVerdict,
+              }
+            }
             return {
               ...current,
+              retry: retryState,
               concepts,
               activeConceptId: nextConcept?.id ?? update.activeConceptId,
               turnVerdict: update.turnVerdict,
@@ -893,6 +989,8 @@ function App() {
               currentQuestion: update.currentQuestion,
             }
           })
+          // A retry is a single question: wrap up once the examiner finishes its feedback.
+          if (retryModeRef.current) farewellDetectedRef.current = true
         },
         onVivaSummary: (summary: VivaSummaryUpdate) => {
           updateVivaState((current) => ({
@@ -939,9 +1037,13 @@ function App() {
                 vivaClarity: null,
                 language: null,
               },
+              concepts: [...touchedConceptsRef.current]
+                .slice(0, 30)
+                .map(([label, status]) => ({ label: label.slice(0, 120), status })),
             })
-            const accountProgress = await loadProgress()
+            const [accountProgress, due] = await Promise.all([loadProgress(), loadDueConcepts()])
             setAccountXp(accountProgress.totalXp)
+            setDueConcepts(due)
             const completedState: VivaState = {
               ...(vivaStateRef.current ?? nextState),
               stage: 'scorecard',
@@ -967,7 +1069,8 @@ function App() {
         subject: setupSubject.trim(),
         sourceMode: nextState.sourceMode,
         sourceClass: nextState.sourceClass,
-        concepts: concepts.filter((concept) => concept.status !== 'defended').slice(0, 8),
+        concepts: launchConcepts,
+        retryQuestion: retryTarget?.question,
       }, resumeContext)
       connectionRef.current = connection
       setSessionTimerStartedAt(Date.now())
@@ -1049,6 +1152,8 @@ function App() {
       setSessionTimerNotice('')
       setActiveChatId(null)
       setChats([])
+      setDueConcepts([])
+      setTeacherOpen(false)
       setCurrentConversation([])
       setAccountXp(0)
       setPhase('ready')
@@ -1094,9 +1199,10 @@ function App() {
     if (!userId) return
     let active = true
     void (async () => {
-      const chatList = await listChats()
+      const [chatList, due] = await Promise.all([listChats(), loadDueConcepts()])
       if (!active) return
       setChats(chatList)
+      setDueConcepts(due)
       if (chatList.length) {
         const [latest, chatProgress, accountProgress] = await Promise.all([
           loadChat(chatList[0].id),
@@ -1134,6 +1240,20 @@ function App() {
         setCurrentVivaState(setupState)
         setTimeLimitMinutesInput(null)
         setSetupPracticeLanguage('en')
+      }
+      // A teacher's share link (?assign=CODE) opens a new viva preset with the assignment.
+      const assignCode = new URLSearchParams(window.location.search).get('assign')
+      if (assignCode) {
+        window.history.replaceState(null, '', window.location.pathname)
+        const assignment = await loadAssignment(assignCode)
+        if (!active) return
+        await createNewChat('viva', {
+          topic: assignment.topic,
+          subject: assignment.subject,
+          classGrade: assignment.classGrade,
+          concepts: assignment.concepts,
+          assignmentCode: assignment.code,
+        })
       }
     })().catch((error: unknown) => {
       if (active) setSessionError(error instanceof Error ? error.message : 'Could not load your SpeakLab sessions.')
@@ -1202,6 +1322,28 @@ function App() {
           onNew={(type) => void createNewChat(type)}
           onSelect={(chatId) => void selectChat(chatId)}
         />
+        <ReviewQueue
+          due={dueConcepts}
+          title={text.reviewDue}
+          disabled={isPracticeActive}
+          onReview={(topic, labels) => void createNewChat('viva', {
+            topic,
+            subject: '',
+            classGrade: null,
+            concepts: labels.slice(0, 8),
+          })}
+        />
+        <button
+          type="button"
+          className="teacher-mode-button"
+          disabled={isPracticeActive}
+          onClick={() => {
+            setTeacherOpen(true)
+            setSidebarOpen(false)
+          }}
+        >
+          <span aria-hidden="true">▦</span>{text.teacherMode}
+        </button>
         <div className="sidebar-account">
           <div className="avatar">{user.email.slice(0, 1).toUpperCase()}</div>
           <div className="account-copy"><strong>{text.userLabel}</strong><span>{user.email}</span></div>
@@ -1225,7 +1367,9 @@ function App() {
         </header>
 
         <section className="viva-workspace" aria-live="polite">
-          {phase === 'completed' && currentViva ? (
+          {teacherOpen ? (
+            <TeacherPanel language={language} onClose={() => setTeacherOpen(false)} />
+          ) : phase === 'completed' && currentViva ? (
             <VivaScorecard
               practiceType={practiceType}
               concepts={currentViva.concepts}
@@ -1237,6 +1381,8 @@ function App() {
               modelFix={currentViva.modelFix}
               summary={currentViva.summary}
               canDrill={currentViva.concepts.some((concept) => concept.status !== 'defended')}
+              retry={currentViva.retry}
+              onRetry={() => void startViva(true)}
               labels={{
                 title: practiceType === 'viva' ? text.micDropTitle : text.speakingRecapTitle,
                 summary: practiceType === 'viva' ? text.micDropSummary : text.speakingRecapSummary,
@@ -1257,6 +1403,11 @@ function App() {
                 clarity: text.clarity,
                 language: text.languageScore,
                 notEnough: text.notEnough,
+                retryQuestion: text.retryQuestion,
+                retryTitle: text.retryTitle,
+                previousAnswer: text.previousAnswer,
+                retryAnswer: text.retryAnswer,
+                turnScore: text.turnScore,
               }}
               onDrill={() => void startViva()}
             />

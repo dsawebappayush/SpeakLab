@@ -3,7 +3,7 @@ import { pipeline, type FeatureExtractionPipeline } from '@huggingface/transform
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { Store, StoreError, type User } from './server/store'
+import { Store, StoreError, type PracticeConcept, type User } from './server/store'
 import { isVivaState, type VivaLaunchOptions } from './src/viva'
 
 const EMBEDDING_MODEL = 'Xenova/all-MiniLM-L6-v2'
@@ -26,7 +26,7 @@ interface QuestionBankPassage {
   score: number
 }
 
-const MAX_BODY_BYTES = 4_000
+const MAX_BODY_BYTES = 6_000
 const RATE_LIMIT_WINDOW_MS = 60_000
 const RATE_LIMIT_MAX_REQUESTS = 10
 
@@ -58,7 +58,9 @@ function parseTokenRequest(value: unknown): LiveTokenRequest | null {
       (value.viva.sourceClass !== null &&
         (!Number.isInteger(value.viva.sourceClass) || Number(value.viva.sourceClass) < 6 || Number(value.viva.sourceClass) > 12)) ||
       !Array.isArray(value.viva.concepts) ||
-      value.viva.concepts.length > 8
+      value.viva.concepts.length > 8 ||
+      (value.viva.retryQuestion !== undefined &&
+        (typeof value.viva.retryQuestion !== 'string' || value.viva.retryQuestion.length > 500))
     ))
   ) {
     return null
@@ -121,7 +123,7 @@ function handleStoreError(response: ServerResponse, error: unknown, route: strin
     sendJson(response, error.status, { error: error.message })
     return
   }
-  console.error(`[${route}] Request failed:`, error)
+  console.error('[%s] Request failed:', route, error)
   sendJson(response, 500, { error: 'The request could not be completed.' })
 }
 
@@ -163,6 +165,9 @@ function makeSystemInstruction(
         : 'Examiner mode: Supportive Coach. Be patient with pauses, offer gentle hints when asked, and welcome Hindi-English code-switching while still probing the concept carefully.',
       `There is no preset question count. Continue until the learner explicitly asks to finish or the app sends its explicit final-debrief request. Track these concept IDs and labels: ${(viva?.concepts ?? []).map((concept) => `${concept.id}: ${concept.label}`).join('; ') || 'core-idea: Core concept; reasoning: Causal reasoning; application: Application; connections: Connections; misconception: Limits and misconceptions'}.`,
       'Use report_viva_turn before every spoken examiner response, with the current concept ID, status, verdict, one-line core claim, logic status, accessibility note, and the next question. The tool does not award XP. Never invent XP; the app calculates XP from its existing end-of-session scorecard formula.',
+      viva?.retryQuestion
+        ? `Retry drill: the learner is retrying one question they found hard. Do not call report_viva_plan. Ask exactly this question, word for word, and nothing else: "${viva.retryQuestion}". After their answer, call report_viva_turn for concept ${viva.concepts[0]?.id ?? 'core-idea'}, give brief feedback, and do not ask another question.`
+        : '',
     ] : [
       'This is a speaking drill, not an oral exam. Help the learner practise the goal they choose: everyday conversation, English or Hindi fluency, pronunciation-friendly phrasing, presentations, interviews, storytelling, or speaking confidence. Invite them to speak in complete thoughts, respond naturally, and use short, useful prompts that keep the conversation moving. Do not quiz them on school concepts or demand viva-style reasoning.',
       viva?.mode === 'strict'
@@ -423,6 +428,8 @@ function liveTokenPlugin(
 
       server.middlewares.use('/api/chats', requireAuthenticated)
       server.middlewares.use('/api/progress', requireAuthenticated)
+      server.middlewares.use('/api/mastery', requireAuthenticated)
+      server.middlewares.use('/api/assignments', requireAuthenticated)
       server.middlewares.use('/api/study-search', requireAuthenticated)
       server.middlewares.use('/api/viva-grounding', requireAuthenticated)
       server.middlewares.use('/api/live-token', requireAuthenticated)
@@ -497,17 +504,28 @@ function liveTokenPlugin(
             return
           }
           if (request.method === 'POST' && resource === 'practice' && segments.length === 2) {
-            const body = await readJsonBody(request, 4_000)
+            const body = await readJsonBody(request, 10_000)
             if (
               !isRecord(body) ||
               typeof body.id !== 'string' ||
               body.id.length > 80 ||
               typeof body.subject !== 'string' ||
               typeof body.topic !== 'string' ||
-              !isRecord(body.scores)
+              !isRecord(body.scores) ||
+              (body.concepts !== undefined && (
+                !Array.isArray(body.concepts) ||
+                body.concepts.length > 30 ||
+                body.concepts.some((item) =>
+                  !isRecord(item) ||
+                  typeof item.label !== 'string' ||
+                  !item.label.trim() ||
+                  item.label.length > 120 ||
+                  (item.status !== 'probing' && item.status !== 'defended'))
+              ))
             ) {
               throw new StoreError('Provide a valid practice result.', 400)
             }
+            const concepts = (body.concepts ?? []) as PracticeConcept[]
             const scoreKeys = ['vocalConfidence', 'accuracy', 'vivaClarity', 'language'] as const
             const scores = Object.fromEntries(scoreKeys.map((key) => {
               const value = body.scores[key]
@@ -525,7 +543,7 @@ function liveTokenPlugin(
               xp: 20 + scored.reduce((sum, score) => sum + score * 2, 0),
               createdAt: new Date().toISOString(),
             }
-            store.savePractice(user.id, chatId, record)
+            store.savePractice(user.id, chatId, record, concepts)
             sendJson(response, 201, { practice: record, progress: store.progress(user.id, chatId) })
             return
           }
@@ -551,6 +569,74 @@ function liveTokenPlugin(
           sendJson(response, 200, store.progress(user.id, chatId))
         } catch (error) {
           handleStoreError(response, error, 'progress')
+        }
+      })
+
+      server.middlewares.use('/api/mastery', async (request, response, next) => {
+        const user = authenticatedUsers.get(request)
+        if (request.method !== 'GET' || !user) {
+          next()
+          return
+        }
+        try {
+          const store = await storePromise
+          sendJson(response, 200, { due: store.dueConcepts(user.id) })
+        } catch (error) {
+          handleStoreError(response, error, 'mastery')
+        }
+      })
+
+      server.middlewares.use('/api/assignments', async (request, response, next) => {
+        const user = authenticatedUsers.get(request)
+        if (!user) {
+          next()
+          return
+        }
+        const [code, resource] = (request.url ?? '/').split('?')[0].split('/').filter(Boolean)
+        try {
+          const store = await storePromise
+          if (request.method === 'GET' && !code) {
+            sendJson(response, 200, { assignments: store.listAssignments(user.id) })
+            return
+          }
+          if (request.method === 'POST' && !code) {
+            ensureSameOrigin(request)
+            const body = await readJsonBody(request, 4_000)
+            if (
+              !isRecord(body) ||
+              typeof body.topic !== 'string' ||
+              typeof body.subject !== 'string' ||
+              (body.classGrade !== null &&
+                (!Number.isInteger(body.classGrade) || Number(body.classGrade) < 6 || Number(body.classGrade) > 12)) ||
+              !Array.isArray(body.concepts) ||
+              body.concepts.length > 8 ||
+              body.concepts.some((item) => typeof item !== 'string')
+            ) {
+              throw new StoreError('Provide a topic, subject, optional Class 6–12, and up to 8 concepts.', 400)
+            }
+            sendJson(response, 201, {
+              assignment: store.createAssignment(user.id, {
+                topic: body.topic,
+                subject: body.subject,
+                classGrade: typeof body.classGrade === 'number' ? body.classGrade : null,
+                concepts: body.concepts as string[],
+              }),
+            })
+            return
+          }
+          if (request.method === 'GET' && code && !resource) {
+            const assignment = store.assignment(code)
+            if (!assignment) throw new StoreError('This assignment link is not valid.', 404)
+            sendJson(response, 200, { assignment })
+            return
+          }
+          if (request.method === 'GET' && code && resource === 'heatmap') {
+            sendJson(response, 200, store.assignmentHeatmap(user.id, code))
+            return
+          }
+          next()
+        } catch (error) {
+          handleStoreError(response, error, 'assignments')
         }
       })
 
