@@ -1,5 +1,5 @@
 import type { Language } from '../content'
-import type { PracticeType, VivaDuration, VivaMode } from '../viva'
+import type { PracticeType, VivaMode } from '../viva'
 
 interface VivaSetupConsoleProps {
   practiceType: PracticeType
@@ -8,7 +8,7 @@ interface VivaSetupConsoleProps {
   classGrade: number | null
   practiceLanguage: Language
   mode: VivaMode
-  duration: VivaDuration
+  timeLimitMinutes: string | null
   busy: boolean
   labels: {
     eyebrow: string
@@ -37,11 +37,12 @@ interface VivaSetupConsoleProps {
     speakingSupportiveHint: string
     speakingStrict: string
     speakingStrictHint: string
-    durationLabel: string
-    quickDrill: string
-    timedViva: string
-    quickSpeaking: string
-    timedSpeaking: string
+    timeLimit: string
+    setTimeLimit: string
+    noTimeLimit: string
+    minutes: string
+    timeLimitEndHint: string
+    timeLimitInvalid: string
     upload: string
     start: string
     loading: string
@@ -51,7 +52,7 @@ interface VivaSetupConsoleProps {
   onClass: (value: number | null) => void
   onPracticeLanguage: (value: Language) => void
   onMode: (value: VivaMode) => void
-  onDuration: (value: VivaDuration) => void
+  onTimeLimitMinutes: (value: string | null) => void
   onUpload: () => void
   onStart: () => void
 }
@@ -63,7 +64,7 @@ export function VivaSetupConsole({
   classGrade,
   practiceLanguage,
   mode,
-  duration,
+  timeLimitMinutes,
   busy,
   labels,
   onTopic,
@@ -71,7 +72,7 @@ export function VivaSetupConsole({
   onClass,
   onPracticeLanguage,
   onMode,
-  onDuration,
+  onTimeLimitMinutes,
   onUpload,
   onStart,
 }: VivaSetupConsoleProps) {
@@ -135,19 +136,47 @@ export function VivaSetupConsole({
           </div>
         </fieldset>
         <fieldset className="viva-choice-field">
-          <legend>{labels.durationLabel}</legend>
-          <div className="viva-duration-options">
-            <button type="button" className={duration === 'quick' ? 'selected' : ''} onClick={() => onDuration('quick')}>
-              {isViva ? labels.quickDrill : labels.quickSpeaking}
-            </button>
-            <button type="button" className={duration === 'timed' ? 'selected' : ''} onClick={() => onDuration('timed')}>
-              {isViva ? labels.timedViva : labels.timedSpeaking}
-            </button>
-          </div>
+          <legend>{labels.timeLimit}</legend>
+          <label className="viva-time-limit-toggle">
+            <input
+              type="checkbox"
+              checked={timeLimitMinutes !== null}
+              onChange={(event) => onTimeLimitMinutes(event.target.checked ? '' : null)}
+            />
+            <span>{labels.setTimeLimit}</span>
+          </label>
+          {timeLimitMinutes !== null ? (
+            <label className="viva-time-limit-input">
+              <span>{labels.minutes}</span>
+              <input
+                type="number"
+                min={1}
+                step={1}
+                inputMode="numeric"
+                value={timeLimitMinutes}
+                required
+                aria-label={labels.minutes}
+                aria-invalid={!/^[1-9]\d*$/.test(timeLimitMinutes) || !Number.isSafeInteger(Number(timeLimitMinutes))}
+                onChange={(event) => onTimeLimitMinutes(event.target.value)}
+              />
+              <span className="viva-time-limit-hint">{labels.timeLimitEndHint}</span>
+              {(!/^[1-9]\d*$/.test(timeLimitMinutes) || !Number.isSafeInteger(Number(timeLimitMinutes))) && (
+                <span className="viva-time-limit-error" role="alert">{labels.timeLimitInvalid}</span>
+              )}
+            </label>
+          ) : (
+            <p className="viva-time-limit-hint">{labels.noTimeLimit}</p>
+          )}
         </fieldset>
         <div className="viva-setup-actions">
           <button type="button" className="viva-upload-button" onClick={onUpload}>＋ {labels.upload}</button>
-          <button type="button" className="viva-primary-button" disabled={busy} onClick={onStart}>
+          <button
+            type="button"
+            className="viva-primary-button"
+            disabled={busy || (timeLimitMinutes !== null &&
+              (!/^[1-9]\d*$/.test(timeLimitMinutes) || !Number.isSafeInteger(Number(timeLimitMinutes))))}
+            onClick={onStart}
+          >
             {busy ? labels.loading : labels.start}<span aria-hidden="true">↗</span>
           </button>
         </div>

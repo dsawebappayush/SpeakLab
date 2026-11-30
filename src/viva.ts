@@ -1,7 +1,6 @@
 import type { Language } from './content'
 
 export type VivaMode = 'supportive' | 'strict'
-export type VivaDuration = 'quick' | 'timed'
 export type PracticeType = 'viva' | 'speaking'
 export type VivaStage = 'setup' | 'room' | 'scorecard'
 export type ConceptStatus = 'unprobed' | 'probing' | 'defended'
@@ -20,7 +19,7 @@ export interface VivaState {
   practiceType?: PracticeType
   practiceLanguage?: Language
   mode: VivaMode
-  duration: VivaDuration
+  timeLimitMinutes?: number | null
   topic: string
   classGrade: number | null
   subject: string
@@ -52,7 +51,7 @@ export interface VivaLaunchOptions {
   practiceType: PracticeType
   practiceLanguage: Language
   mode: VivaMode
-  duration: VivaDuration
+  timeLimitMinutes: number | null
   classGrade: number | null
   subject: string
   sourceMode: SourceMode
@@ -66,7 +65,7 @@ export function createSetupVivaState(practiceType: PracticeType, practiceLanguag
     practiceType,
     practiceLanguage,
     mode: 'supportive',
-    duration: 'quick',
+    timeLimitMinutes: null,
     topic: '',
     classGrade: null,
     subject: '',
@@ -130,7 +129,9 @@ export function isVivaState(value: unknown): value is VivaState {
     (state.practiceType === undefined || state.practiceType === 'viva' || state.practiceType === 'speaking') &&
     (state.practiceLanguage === undefined || state.practiceLanguage === 'en' || state.practiceLanguage === 'hi') &&
     (state.mode === 'supportive' || state.mode === 'strict') &&
-    (state.duration === 'quick' || state.duration === 'timed') &&
+    (state.timeLimitMinutes === undefined ||
+      state.timeLimitMinutes === null ||
+      (Number.isSafeInteger(state.timeLimitMinutes) && Number(state.timeLimitMinutes) > 0)) &&
     typeof state.topic === 'string' &&
     (typeof state.classGrade === 'number' || state.classGrade === null) &&
     typeof state.subject === 'string' &&

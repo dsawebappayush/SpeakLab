@@ -17,6 +17,8 @@ interface VivaRoomDashboardProps {
   accessibilityNote: string
   listening: boolean
   thinkingUntil: number
+  remainingSeconds: number | null
+  timerNotice: string
   language: Language
   labels: {
     room: string
@@ -36,6 +38,7 @@ interface VivaRoomDashboardProps {
     verdict: string
     xpDelta: string
     xpSettled: string
+    timeRemaining: string
     accessNote: string
     supportive: string
     strict: string
@@ -70,6 +73,8 @@ export function VivaRoomDashboard({
   accessibilityNote,
   listening,
   thinkingUntil,
+  remainingSeconds,
+  timerNotice,
   language,
   labels,
   modeLabel,
@@ -83,6 +88,8 @@ export function VivaRoomDashboard({
   const progressPercent = concepts.length ? Math.round(defendedCount / concepts.length * 100) : 0
   const thinking = thinkingUntil > Date.now()
   const logicClass = logicStatus?.toLowerCase().replace(/[\s-]+/g, '-') ?? 'pending'
+  const remainingMinutes = remainingSeconds === null ? null : Math.floor(remainingSeconds / 60)
+  const remainingSecondsPart = remainingSeconds === null ? null : String(remainingSeconds % 60).padStart(2, '0')
 
   return (
     <section className="viva-room">
@@ -94,6 +101,12 @@ export function VivaRoomDashboard({
             : labels.speakingRoom}</strong>
         </div>
         <div className="viva-live-stat"><span>{labels.xp}</span><strong>✦ {xp}</strong><small>{labels.xpSettled} · {totalXp}</small></div>
+        {remainingMinutes !== null && remainingSecondsPart !== null && (
+          <div className={`viva-time-limit-stat ${remainingSeconds !== null && remainingSeconds <= 60 ? 'ending-soon' : ''}`}>
+            <span>{labels.timeRemaining}</span>
+            <strong>{remainingMinutes}:{remainingSecondsPart}</strong>
+          </div>
+        )}
         {isViva && (
           <div className="viva-coverage-stat">
           <span>{labels.coverage}</span>
@@ -102,6 +115,7 @@ export function VivaRoomDashboard({
           </div>
         )}
       </header>
+      {timerNotice && <p className="viva-time-limit-notice" role="status">{timerNotice}</p>}
 
       {isViva && (
         <div className="viva-concept-tracker">

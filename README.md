@@ -33,7 +33,7 @@ Use `GEMINI_LIVE_MODEL` to select a Live API model enabled for your AI Studio ac
 ## Viva and speaking practice
 
 - Choose **+ New Viva** for a topic/chapter-based oral exam or **+ Speaking Practice** for everyday conversation, English/Hindi practice, presentations, interviews, or another speaking goal. Leave the goal blank and say it after the microphone opens, or enter it first.
-- Keep the **3-Question Quick Drill** or choose the **5-Minute Mock Drill**. Speaking practice has matching three-prompt and five-minute options.
+- Practise for as long as you like by default, with no question-count limit. Optionally set a custom time limit in minutes; SpeakLab warns before it expires, then ends the session and prepares a scorecard.
 - The sidebar tracks each session's type, topic, source or speaking goal, concept progress (for vivas), status, and XP. Selecting an in-progress session restores its state. A separate total displays account-wide XP.
 - The examiner evaluates conceptual reasoning before responding, tracks concepts as unprobed, probing, or defended, and ignores stutters, filler words, repetitions, and Hindi-English code-switching when judging technical logic. The microphone activity detector allows a four-second pause before ending a turn; **Need 5s to Think** is also available in the room.
 - Topic lookup checks the configured NCERT Class 6–12 question bank first. Relevant passages are used to ground the examiner and show an NCERT class badge; if no relevant passage is found, the examiner switches to general knowledge instead of refusing. With no Qdrant configuration, practice is open-domain.

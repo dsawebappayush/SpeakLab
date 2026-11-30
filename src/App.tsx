@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import type { Language } from './content'
 import {
   createChat,
@@ -30,7 +30,6 @@ import {
   createVivaConcepts,
   createSetupVivaState,
   type PracticeType,
-  type VivaDuration,
   type VivaMode,
   type VivaPlanUpdate,
   type VivaState,
@@ -106,11 +105,15 @@ const ui = {
     speakingSupportiveHint: 'Patient prompts, gentle suggestions, no pressure',
     speakingStrict: 'Focused speaking drill',
     speakingStrictHint: 'Clear prompts and direct feedback on expression',
-    durationLabel: 'Drill length',
-    quickDrill: '3-Question Quick Drill',
-    timedViva: '5-Minute Mock Drill',
-    quickSpeaking: '3-Question Speaking Drill',
-    timedSpeaking: '5-Minute Speaking Practice',
+    timeLimit: 'Time limit (optional)',
+    setTimeLimit: 'Set a time limit',
+    noTimeLimit: 'No limit — practise for as long as you like.',
+    minutes: 'Minutes',
+    timeLimitEndHint: 'We’ll warn you, then finish the session when time runs out.',
+    timeLimitInvalid: 'Enter a whole number of minutes greater than zero.',
+    timeRemaining: 'left',
+    timeLimitWarning: 'Your time limit is almost up. SpeakLab will wrap up when it reaches zero.',
+    timeLimitReached: 'Time is up. SpeakLab is preparing your scorecard.',
     upload: 'Add notes',
     startViva: 'Start Viva',
     resumeViva: 'Resume Viva',
@@ -257,11 +260,15 @@ const ui = {
     speakingSupportiveHint: 'धैर्य से संकेत, बिना दबाव के सुझाव',
     speakingStrict: 'केंद्रित बोलने का अभ्यास',
     speakingStrictHint: 'स्पष्ट संकेत और अभिव्यक्ति पर सीधी प्रतिक्रिया',
-    durationLabel: 'अभ्यास अवधि',
-    quickDrill: '3 सवालों का छोटा अभ्यास',
-    timedViva: '5 मिनट का मॉक ड्रिल',
-    quickSpeaking: '3 सवालों का बोलने का अभ्यास',
-    timedSpeaking: '5 मिनट का बोलने का अभ्यास',
+    timeLimit: 'समय सीमा (वैकल्पिक)',
+    setTimeLimit: 'समय सीमा तय करें',
+    noTimeLimit: 'कोई सीमा नहीं — जितनी देर चाहें अभ्यास करें।',
+    minutes: 'मिनट',
+    timeLimitEndHint: 'समय पूरा होने से पहले चेतावनी मिलेगी, फिर अभ्यास समाप्त होगा।',
+    timeLimitInvalid: 'शून्य से बड़ी पूरी मिनट संख्या दर्ज करें।',
+    timeRemaining: 'बाकी',
+    timeLimitWarning: 'समय सीमा पास आ रही है। समय पूरा होने पर SpeakLab अभ्यास समेटेगा।',
+    timeLimitReached: 'समय पूरा हुआ। SpeakLab आपका स्कोरकार्ड तैयार कर रहा है।',
     upload: 'नोट्स जोड़ें',
     startViva: 'वाइवा शुरू करें',
     resumeViva: 'वाइवा जारी रखें',
@@ -426,9 +433,12 @@ function App() {
   const [setupPracticeLanguage, setSetupPracticeLanguage] = useState<Language>('en')
   const [selectedClass, setSelectedClass] = useState<number | null>(null)
   const [examinerMode, setExaminerMode] = useState<VivaMode>('supportive')
-  const [vivaDuration, setVivaDuration] = useState<VivaDuration>('quick')
+  const [timeLimitMinutesInput, setTimeLimitMinutesInput] = useState<string | null>(null)
   const [isStartingViva, setIsStartingViva] = useState(false)
   const [thinkingUntil, setThinkingUntil] = useState(0)
+  const [sessionTimerStartedAt, setSessionTimerStartedAt] = useState<number | null>(null)
+  const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null)
+  const [sessionTimerNotice, setSessionTimerNotice] = useState('')
   const [aiConfigured, setAiConfigured] = useState<boolean | null>(null)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
@@ -581,6 +591,9 @@ function App() {
     if (!user || isPracticeActive) return
     connectionRef.current?.close()
     connectionRef.current = null
+    setSessionTimerStartedAt(null)
+    setRemainingSeconds(null)
+    setSessionTimerNotice('')
     if (persistTimerRef.current) {
       clearTimeout(persistTimerRef.current)
       persistTimerRef.current = null
@@ -597,12 +610,12 @@ function App() {
       setActiveChatId(chat.id)
       setCurrentConversation([])
       setCurrentVivaState(setupState)
+      setTimeLimitMinutesInput(null)
       setSetupTopic('')
       setSetupSubject('')
       setSetupPracticeLanguage(language)
       setSelectedClass(null)
       setExaminerMode('supportive')
-      setVivaDuration('quick')
       setScorecard(null)
       setSessionError('')
       setUploadedPassages([])
@@ -621,6 +634,9 @@ function App() {
     }
     connectionRef.current?.close()
     connectionRef.current = null
+    setSessionTimerStartedAt(null)
+    setRemainingSeconds(null)
+    setSessionTimerNotice('')
     if (persistTimerRef.current) {
       clearTimeout(persistTimerRef.current)
       persistTimerRef.current = null
@@ -645,7 +661,11 @@ function App() {
       setSetupPracticeLanguage(result.chat.viva?.practiceLanguage ?? 'en')
       setSelectedClass(result.chat.viva?.classGrade ?? null)
       setExaminerMode(result.chat.viva?.mode ?? 'supportive')
-      setVivaDuration(result.chat.viva?.duration ?? 'quick')
+      setTimeLimitMinutesInput(
+        Number.isSafeInteger(result.chat.viva?.timeLimitMinutes) && Number(result.chat.viva?.timeLimitMinutes) > 0
+          ? String(result.chat.viva?.timeLimitMinutes)
+          : null,
+      )
       setScorecard(result.chat.viva?.stage === 'scorecard' ? chatProgress.sessions[0]?.scores ?? null : null)
       setUploadedPassages([])
       setUploadedFileNames([])
@@ -684,6 +704,15 @@ function App() {
     const topic = setupTopic.trim() || existing?.topic || ''
     const chatId = activeChatIdRef.current
     if (!user || !chatId || isPracticeActive || isStartingViva) return
+    if (
+      timeLimitMinutesInput !== null &&
+      (!/^[1-9]\d*$/.test(timeLimitMinutesInput) ||
+        !Number.isSafeInteger(Number(timeLimitMinutesInput)))
+    ) {
+      setSessionError(text.timeLimitInvalid)
+      return
+    }
+    const timeLimitMinutes = timeLimitMinutesInput === null ? null : Number(timeLimitMinutesInput)
     if (!aiConfigured) {
       setSessionError('Gemini Live is not configured. Add GEMINI_API_KEY to .env and restart the app.')
       return
@@ -720,7 +749,7 @@ function App() {
       practiceType,
       practiceLanguage: existing?.practiceLanguage ?? setupPracticeLanguage,
       mode: examinerMode,
-      duration: vivaDuration,
+      timeLimitMinutes,
       topic,
       classGrade: selectedClass,
       subject: setupSubject.trim() || existing?.subject || '',
@@ -762,6 +791,9 @@ function App() {
     debriefRequestedRef.current = false
     setThinkingUntil(0)
     setScorecard(null)
+    setSessionTimerStartedAt(null)
+    setRemainingSeconds(null)
+    setSessionTimerNotice('')
     setPhase('connecting')
     try {
       const builtInPassages = topic && practiceType === 'viva' ? getBuiltInPassages(topic, language) : []
@@ -930,14 +962,15 @@ function App() {
         practiceType,
         practiceLanguage,
         mode: examinerMode,
-        duration: vivaDuration,
+        timeLimitMinutes,
         classGrade: selectedClass,
         subject: setupSubject.trim(),
         sourceMode: nextState.sourceMode,
         sourceClass: nextState.sourceClass,
-        concepts,
+        concepts: concepts.filter((concept) => concept.status !== 'defended').slice(0, 8),
       }, resumeContext)
       connectionRef.current = connection
+      setSessionTimerStartedAt(Date.now())
       setPhase((current) => current === 'connecting' ? 'live' : current)
     } catch (error) {
       setSessionError(error instanceof Error ? error.message : 'The practice could not start.')
@@ -947,14 +980,46 @@ function App() {
     }
   }
 
-  function finishPractice() {
+  const finishPractice = useCallback(() => {
     if (!connectionRef.current || debriefRequestedRef.current) return
     if (farewellTimerRef.current) clearTimeout(farewellTimerRef.current)
     farewellTimerRef.current = null
     debriefRequestedRef.current = true
     setPhase('debriefing')
     connectionRef.current.requestFinalDebrief()
-  }
+  }, [])
+
+  useEffect(() => {
+    const minutes = vivaState?.timeLimitMinutes
+    if (phase !== 'live' || !minutes || sessionTimerStartedAt === null) {
+      setRemainingSeconds(null)
+      return
+    }
+
+    const totalSeconds = minutes * 60
+    const warningThreshold = Math.min(60, Math.max(10, Math.floor(totalSeconds / 10)))
+    let warningShown = false
+    let timeExpired = false
+    const updateRemainingTime = () => {
+      const remaining = Math.max(0, Math.ceil(
+        (sessionTimerStartedAt + totalSeconds * 1_000 - Date.now()) / 1_000,
+      ))
+      setRemainingSeconds(remaining)
+      if (!warningShown && remaining > 0 && remaining <= warningThreshold) {
+        warningShown = true
+        setSessionTimerNotice(text.timeLimitWarning)
+      }
+      if (remaining === 0 && !timeExpired) {
+        timeExpired = true
+        setSessionTimerNotice(text.timeLimitReached)
+        finishPractice()
+      }
+    }
+
+    updateRemainingTime()
+    const interval = setInterval(updateRemainingTime, 1_000)
+    return () => clearInterval(interval)
+  }, [finishPractice, phase, sessionTimerStartedAt, text.timeLimitReached, text.timeLimitWarning, vivaState?.timeLimitMinutes])
 
   function needThinkingTime() {
     const deadline = Date.now() + 5_000
@@ -978,6 +1043,10 @@ function App() {
       setUser(null)
       currentUserIdRef.current = null
       activeChatIdRef.current = null
+      setTimeLimitMinutesInput(null)
+      setSessionTimerStartedAt(null)
+      setRemainingSeconds(null)
+      setSessionTimerNotice('')
       setActiveChatId(null)
       setChats([])
       setCurrentConversation([])
@@ -1045,7 +1114,11 @@ function App() {
         setSetupPracticeLanguage(latest.chat.viva?.practiceLanguage ?? 'en')
         setSelectedClass(latest.chat.viva?.classGrade ?? null)
         setExaminerMode(latest.chat.viva?.mode ?? 'supportive')
-        setVivaDuration(latest.chat.viva?.duration ?? 'quick')
+        setTimeLimitMinutesInput(
+          Number.isSafeInteger(latest.chat.viva?.timeLimitMinutes) && Number(latest.chat.viva?.timeLimitMinutes) > 0
+            ? String(latest.chat.viva?.timeLimitMinutes)
+            : null,
+        )
         setScorecard(latest.chat.viva?.stage === 'scorecard' ? chatProgress.sessions[0]?.scores ?? null : null)
         setPhase(latest.chat.viva?.stage === 'scorecard' ? 'completed' : 'ready')
       } else {
@@ -1059,6 +1132,7 @@ function App() {
         activeChatIdRef.current = newChat.id
         setActiveChatId(newChat.id)
         setCurrentVivaState(setupState)
+        setTimeLimitMinutesInput(null)
         setSetupPracticeLanguage('en')
       }
     })().catch((error: unknown) => {
@@ -1202,6 +1276,8 @@ function App() {
               accessibilityNote={currentViva.accessibilityNote}
               listening={phase === 'live'}
               thinkingUntil={thinkingUntil}
+              remainingSeconds={remainingSeconds}
+              timerNotice={sessionTimerNotice}
               language={language}
               modeLabel={currentViva.mode === 'strict' ? text.strict : text.supportive}
               labels={{
@@ -1222,6 +1298,7 @@ function App() {
                 verdict: text.verdict,
                 xpDelta: text.xpDelta,
                 xpSettled: text.xpSettled,
+                timeRemaining: text.timeRemaining,
                 accessNote: text.accessNote,
                 supportive: text.supportive,
                 strict: text.strict,
@@ -1247,7 +1324,7 @@ function App() {
               classGrade={selectedClass}
               practiceLanguage={setupPracticeLanguage}
               mode={examinerMode}
-              duration={vivaDuration}
+              timeLimitMinutes={timeLimitMinutesInput}
               busy={isStartingViva || phase === 'connecting' || materialLoading}
               labels={{
                 eyebrow: text.setupEyebrow,
@@ -1276,11 +1353,12 @@ function App() {
                 speakingSupportiveHint: text.speakingSupportiveHint,
                 speakingStrict: text.speakingStrict,
                 speakingStrictHint: text.speakingStrictHint,
-                durationLabel: text.durationLabel,
-                quickDrill: text.quickDrill,
-                timedViva: text.timedViva,
-                quickSpeaking: text.quickSpeaking,
-                timedSpeaking: text.timedSpeaking,
+                timeLimit: text.timeLimit,
+                setTimeLimit: text.setTimeLimit,
+                noTimeLimit: text.noTimeLimit,
+                minutes: text.minutes,
+                timeLimitEndHint: text.timeLimitEndHint,
+                timeLimitInvalid: text.timeLimitInvalid,
                 upload: materialLoading ? text.filesLoading : text.upload,
                 start: practiceType === 'viva' ? text.startViva : text.startSpeaking,
                 loading: text.connecting,
@@ -1293,7 +1371,7 @@ function App() {
                 updateVivaState((current) => ({ ...current, practiceLanguage: value }))
               }}
               onMode={setExaminerMode}
-              onDuration={setVivaDuration}
+              onTimeLimitMinutes={setTimeLimitMinutesInput}
               onUpload={() => fileInputRef.current?.click()}
               onStart={() => void startViva()}
             />

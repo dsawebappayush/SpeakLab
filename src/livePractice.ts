@@ -321,7 +321,7 @@ export async function connectLivePractice(
             },
           }, {
             name: 'report_viva_plan',
-            description: 'Before the first viva question, extract four or five topic-specific concepts and the first question. Do not speak these labels; the app displays them.',
+            description: 'Before the first viva question, create a focused initial map of four or five topic-specific concepts and the first question. This is not a limit on later questions or concepts. Do not speak these labels; the app displays them.',
             parameters: {
               type: Type.OBJECT,
               properties: {
