@@ -1,0 +1,17 @@
+services:
+  speaklab:
+    build: .
+    ports:
+      - "5173:5173"
+    environment:
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_LIVE_MODEL: ${GEMINI_LIVE_MODEL:-gemini-3.8-live}
+      QDRANT_URL: ${QDRANT_URL:-}
+      QDRANT_API_KEY: ${QDRANT_API_KEY:-}
+      QDRANT_COLLECTION: ${QDRANT_COLLECTION:-ncert_questions_all_v1}
+      SPEAKLAB_DB_PATH: ${SPEAKLAB_DB_PATH:-data/speaklab.sqlite}
+    volumes:
+      - speaklab-data:/app/data
+
+volumes:
+  speaklab-data:

@@ -1,0 +1,128 @@
+import type { VivaGrounding, VivaState } from './viva'
+
+export interface User {
+  id: string
+  email: string
+}
+
+export interface ChatSummary {
+  id: string
+  title: string
+  updatedAt: string
+  preview: string
+  viva: VivaState | null
+}
+
+export interface ChatMessage {
+  id: string
+  speaker: 'you' | 'coach'
+  text: string
+  createdAt?: string
+}
+
+export interface Scorecard {
+  vocalConfidence: number | null
+  accuracy: number | null
+  vivaClarity: number | null
+  language: number | null
+}
+
+export interface PracticeRecord {
+  id: string
+  subject: string
+  topic: string
+  xp: number
+  scores: Scorecard
+  createdAt: string
+}
+
+export interface Progress {
+  totalXp: number
+  sessions: PracticeRecord[]
+}
+
+async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+  const response = await fetch(path, {
+    method,
+    credentials: 'same-origin',
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  const result: unknown = await response.json()
+  if (!response.ok) {
+    const message = typeof result === 'object' && result !== null && 'error' in result &&
+      typeof result.error === 'string'
+      ? result.error
+      : 'The request could not be completed.'
+    throw new Error(message)
+  }
+  return result as T
+}
+
+export async function getCurrentUser(): Promise<User | null> {
+  const result = await request<{ user: User | null }>('/api/auth/me')
+  return result.user
+}
+
+export function signIn(email: string, password: string): Promise<{ user: User }> {
+  return request('/api/auth/login', 'POST', { email, password })
+}
+
+export function signUp(email: string, password: string): Promise<{ user: User }> {
+  return request('/api/auth/register', 'POST', { email, password })
+}
+
+export function signOut(): Promise<{ ok: boolean }> {
+  return request('/api/auth/logout', 'POST', {})
+}
+
+export async function listChats(): Promise<ChatSummary[]> {
+  const result = await request<{ chats: ChatSummary[] }>('/api/chats')
+  return result.chats
+}
+
+export async function createChat(): Promise<ChatSummary> {
+  const result = await request<{ chat: ChatSummary }>('/api/chats', 'POST', {})
+  return result.chat
+}
+
+export async function loadChat(chatId: string): Promise<{
+  chat: ChatSummary
+  messages: ChatMessage[]
+}> {
+  return request(`/api/chats/${encodeURIComponent(chatId)}`)
+}
+
+export function saveChatMessages(chatId: string, messages: ChatMessage[]): Promise<{ ok: boolean }> {
+  return request(`/api/chats/${encodeURIComponent(chatId)}/messages`, 'PUT', {
+    messages: messages.map(({ id, speaker, text }) => ({ id, speaker, text })),
+  })
+}
+
+export function savePractice(
+  chatId: string,
+  practice: Omit<PracticeRecord, 'xp' | 'createdAt'>,
+): Promise<{ practice: PracticeRecord; progress: Progress }> {
+  return request(`/api/chats/${encodeURIComponent(chatId)}/practice`, 'POST', practice)
+}
+
+export function loadProgress(chatId?: string): Promise<Progress> {
+  const query = chatId ? `?chatId=${encodeURIComponent(chatId)}` : ''
+  return request(`/api/progress${query}`)
+}
+
+export function saveVivaState(chatId: string, viva: VivaState): Promise<{ ok: boolean }> {
+  return request(`/api/chats/${encodeURIComponent(chatId)}/viva`, 'PUT', { viva })
+}
+
+export function saveChatTitle(chatId: string, title: string): Promise<{ ok: boolean }> {
+  return request(`/api/chats/${encodeURIComponent(chatId)}/title`, 'PUT', { title })
+}
+
+export function searchVivaGrounding(
+  query: string,
+  classGrade: number | null,
+  subject: string,
+): Promise<VivaGrounding> {
+  return request('/api/viva-grounding', 'POST', { query, classGrade, subject })
+}
