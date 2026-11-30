@@ -63,7 +63,3 @@ The contents of the collection determine which subjects can be retrieved; this i
 Allow microphone access when starting a live practice. Speak naturally, ask for a hint, or request a repeat. To end, say “I’m done for today,” “I want to end the session for today,” “I just want to end the session here,” “goodbye,” or “that’s it for today,” or use the finish button to request a debrief. Casual phrases such as “okay,” “okay bro,” “thanks,” and “got it” should not end a session.
 
 The debrief includes conservative 1–10 coaching estimates for vocal delivery, answer accuracy, viva clarity, and language, or “not enough evidence” when a category lacks sufficient evidence. Vocal delivery reflects audible presentation, not internal confidence; accent and dialect are not scoring criteria. These estimates are not grades or a diagnosis. If Gemini omits the required scorecard, the app does not invent scores.
-
-## Local-development scope
-
-The authenticated API and SQLite store run as Vite middleware for local development. This is a prototype, not a production deployment: before hosting it for other people, move the API to a protected production server, configure secure cookies and HTTPS, choose a managed/persistent database, and establish appropriate privacy, retention, account-recovery, and deletion policies. Never expose the Gemini or Qdrant API keys in browser code.
