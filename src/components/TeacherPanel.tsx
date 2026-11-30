@@ -10,7 +10,7 @@ import type { Language } from '../content'
 
 const copy = {
   en: {
-    eyebrow: 'Teacher mode',
+    eyebrow: 'Teacher dashboard',
     title: 'Assign a chapter viva',
     description: 'Create a viva, share the link with your class, and see which concepts each student has defended.',
     topic: 'Chapter or topic',
@@ -19,7 +19,6 @@ const copy = {
     anyClass: 'Any class',
     concepts: 'Concepts to check (one per line, up to 8; leave blank for defaults)',
     create: 'Create assignment link',
-    back: 'Back to practice',
     assignments: 'Your assignments',
     none: 'No assignments yet.',
     copyLink: 'Copy link',
@@ -31,7 +30,7 @@ const copy = {
     legend: 'Green: defended · Amber: needs work · Grey: not reached',
   },
   hi: {
-    eyebrow: 'शिक्षक मोड',
+    eyebrow: 'शिक्षक डैशबोर्ड',
     title: 'अध्याय वाइवा सौंपें',
     description: 'वाइवा बनाएँ, लिंक कक्षा से साझा करें और देखें कि हर विद्यार्थी ने कौन-सी अवधारणाएँ समझाईं।',
     topic: 'अध्याय या विषय',
@@ -40,7 +39,6 @@ const copy = {
     anyClass: 'कोई भी कक्षा',
     concepts: 'जाँचने की अवधारणाएँ (हर पंक्ति में एक, अधिकतम 8; खाली छोड़ें तो सामान्य सूची)',
     create: 'असाइनमेंट लिंक बनाएँ',
-    back: 'अभ्यास पर लौटें',
     assignments: 'आपके असाइनमेंट',
     none: 'अभी कोई असाइनमेंट नहीं।',
     copyLink: 'लिंक कॉपी करें',
@@ -63,10 +61,9 @@ function conceptKey(label: string): string {
 
 interface TeacherPanelProps {
   language: Language
-  onClose: () => void
 }
 
-export function TeacherPanel({ language, onClose }: TeacherPanelProps) {
+export function TeacherPanel({ language }: TeacherPanelProps) {
   const text = copy[language]
   const [assignments, setAssignments] = useState<Assignment[]>([])
   const [heatmap, setHeatmap] = useState<AssignmentHeatmap | null>(null)
@@ -139,7 +136,6 @@ export function TeacherPanel({ language, onClose }: TeacherPanelProps) {
           <h1>{text.title}</h1>
           <p>{text.description}</p>
         </div>
-        <button type="button" className="teacher-secondary-button" onClick={onClose}>{text.back}</button>
       </div>
 
       <form className="teacher-form" onSubmit={(event) => void handleCreate(event)}>

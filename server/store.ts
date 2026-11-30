@@ -4,9 +4,12 @@ import { dirname, resolve } from 'node:path'
 import initSqlJs, { type Database, type SqlValue } from 'sql.js'
 import { createVivaConcepts, isVivaState, type VivaState } from '../src/viva'
 
+export type UserRole = 'student' | 'teacher'
+
 export interface User {
   id: string
   email: string
+  role: UserRole
 }
 
 export interface Chat {
@@ -148,6 +151,7 @@ export class Store {
         email TEXT NOT NULL UNIQUE,
         password_salt TEXT NOT NULL,
         password_hash TEXT NOT NULL,
+        role TEXT NOT NULL DEFAULT 'student' CHECK (role IN ('student', 'teacher')),
         created_at TEXT NOT NULL
       );
       CREATE TABLE IF NOT EXISTS sessions (
@@ -217,6 +221,11 @@ export class Store {
         PRIMARY KEY (assignment_id, user_id, concept_key)
       );
     `)
+    // Accounts created before roles existed become students.
+    const userColumns = database.exec('PRAGMA table_info(users)')[0]?.values ?? []
+    if (!userColumns.some((column) => column[1] === 'role')) {
+      database.run("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'student'")
+    }
     const chatColumns = database.exec('PRAGMA table_info(chats)')[0]?.values ?? []
     if (!chatColumns.some((column) => column[1] === 'viva_state_json')) {
       database.run('ALTER TABLE chats ADD COLUMN viva_state_json TEXT')
@@ -271,7 +280,7 @@ export class Store {
     return token
   }
 
-  register(emailInput: string, password: string): AccountSession {
+  register(emailInput: string, password: string, role: UserRole): AccountSession {
     const email = emailInput.trim().toLocaleLowerCase()
     if (!EMAIL_PATTERN.test(email) || email.length > 254) {
       throw new StoreError('Enter a valid email address.', 400)
@@ -283,12 +292,12 @@ export class Store {
       throw new StoreError('An account with this email already exists.', 409)
     }
 
-    const user = { id: randomUUID(), email }
+    const user: User = { id: randomUUID(), email, role }
     const salt = randomBytes(16).toString('hex')
     this.transaction(() => {
       this.run(
-        'INSERT INTO users (id, email, password_salt, password_hash, created_at) VALUES (?, ?, ?, ?, ?)',
-        [user.id, email, salt, hashPassword(password, salt), new Date().toISOString()],
+        'INSERT INTO users (id, email, password_salt, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+        [user.id, email, salt, hashPassword(password, salt), role, new Date().toISOString()],
       )
     })
     const token = this.addSession(user.id)
@@ -299,7 +308,7 @@ export class Store {
   login(emailInput: string, password: string): AccountSession {
     const email = emailInput.trim().toLocaleLowerCase()
     const user = this.rows<StoredUser>(
-      'SELECT id, email, password_salt, password_hash FROM users WHERE email = ?',
+      'SELECT id, email, role, password_salt, password_hash FROM users WHERE email = ?',
       [email],
     )[0]
     const candidate = Buffer.from(
@@ -312,13 +321,13 @@ export class Store {
     }
     const token = this.addSession(user.id)
     this.persist()
-    return { user: { id: user.id, email: user.email }, token }
+    return { user: { id: user.id, email: user.email, role: user.role }, token }
   }
 
   userForToken(token: string | null): User | null {
     if (!token) return null
     const user = this.rows<User & { expires_at: string }>(
-      `SELECT users.id, users.email, sessions.expires_at
+      `SELECT users.id, users.email, users.role, sessions.expires_at
        FROM sessions JOIN users ON users.id = sessions.user_id
        WHERE sessions.token_hash = ?`,
       [hashToken(token)],
@@ -329,7 +338,7 @@ export class Store {
       this.persist()
       return null
     }
-    return { id: user.id, email: user.email }
+    return { id: user.id, email: user.email, role: user.role }
   }
 
   logout(token: string | null): void {

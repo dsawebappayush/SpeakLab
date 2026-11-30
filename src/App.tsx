@@ -22,6 +22,7 @@ import {
   type PracticeConcept,
   type Scorecard,
   type User,
+  type UserRole,
 } from './chatApi'
 import { connectLivePractice, type LivePracticeConnection } from './livePractice'
 import { getBuiltInPack, type StudyPassage } from './studyMaterials'
@@ -217,7 +218,10 @@ const ui = {
     retryAnswer: 'Your retry',
     turnScore: 'Turn score',
     reviewDue: 'Due for review',
-    teacherMode: 'Teacher mode',
+    accountType: 'I am a',
+    studentRole: 'Student',
+    teacherRole: 'Teacher',
+    roleHint: 'This can’t be changed later. Teachers assign vivas and see class results; students practise.',
   },
   hi: {
     tagline: 'बोलकर सीखने की जगह',
@@ -379,7 +383,10 @@ const ui = {
     retryAnswer: 'आपका नया जवाब',
     turnScore: 'जवाब का स्कोर',
     reviewDue: 'दोहराने का समय',
-    teacherMode: 'शिक्षक मोड',
+    accountType: 'मैं हूँ',
+    studentRole: 'विद्यार्थी',
+    teacherRole: 'शिक्षक',
+    roleHint: 'इसे बाद में बदला नहीं जा सकता। शिक्षक वाइवा सौंपते हैं और कक्षा के नतीजे देखते हैं; विद्यार्थी अभ्यास करते हैं।',
   },
 } satisfies Record<Language, Record<string, string | string[]>>
 
@@ -443,6 +450,7 @@ function App() {
   const [user, setUser] = useState<User | null>(null)
   const [authReady, setAuthReady] = useState(false)
   const [authMode, setAuthMode] = useState<AuthMode>('login')
+  const [authRole, setAuthRole] = useState<UserRole>('student')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [authError, setAuthError] = useState('')
@@ -473,7 +481,6 @@ function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   const [dueConcepts, setDueConcepts] = useState<DueConcept[]>([])
-  const [teacherOpen, setTeacherOpen] = useState(false)
   const connectionRef = useRef<LivePracticeConnection | null>(null)
   const farewellTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const farewellDetectedRef = useRef(false)
@@ -611,7 +618,7 @@ function App() {
     try {
       const result = authMode === 'login'
         ? await signIn(email, password)
-        : await signUp(email, password)
+        : await signUp(email, password, authRole)
       setUser(result.user)
       currentUserIdRef.current = result.user.id
       setPassword('')
@@ -661,7 +668,6 @@ function App() {
       setSetupPracticeLanguage(language)
       setSelectedClass(preset?.classGrade ?? null)
       setExaminerMode('supportive')
-      setTeacherOpen(false)
       setScorecard(null)
       setSessionError('')
       setUploadedPassages([])
@@ -674,7 +680,6 @@ function App() {
   }
 
   async function selectChat(chatId: string) {
-    setTeacherOpen(false)
     if (chatId === activeChatIdRef.current) {
       setSidebarOpen(false)
       return
@@ -1153,7 +1158,7 @@ function App() {
       setActiveChatId(null)
       setChats([])
       setDueConcepts([])
-      setTeacherOpen(false)
+      setCurrentVivaState(null)
       setCurrentConversation([])
       setAccountXp(0)
       setPhase('ready')
@@ -1196,7 +1201,8 @@ function App() {
 
   useEffect(() => {
     const userId = user?.id
-    if (!userId) return
+    // Teacher accounts only use the assignment dashboard, so there are no practice chats to load.
+    if (!userId || user?.role === 'teacher') return
     let active = true
     void (async () => {
       const [chatList, due] = await Promise.all([listChats(), loadDueConcepts()])
@@ -1261,7 +1267,7 @@ function App() {
     return () => {
       active = false
     }
-  }, [user?.id])
+  }, [user?.id, user?.role])
 
   if (!authReady) {
     return (
@@ -1283,6 +1289,18 @@ function App() {
           <form onSubmit={(event) => void handleAuth(event)} className="auth-form">
             <label>{text.email}<input autoComplete="email" type="email" required value={email} onChange={(event) => setEmail(event.target.value)} /></label>
             <label>{text.password}<input autoComplete={authMode === 'login' ? 'current-password' : 'new-password'} type="password" minLength={10} required value={password} onChange={(event) => setPassword(event.target.value)} /></label>
+            {authMode === 'register' && (
+              <fieldset className="auth-role">
+                <legend>{text.accountType}</legend>
+                {(['student', 'teacher'] as const).map((role) => (
+                  <label key={role} className={authRole === role ? 'selected' : ''}>
+                    <input type="radio" name="role" value={role} checked={authRole === role} onChange={() => setAuthRole(role)} />
+                    {role === 'student' ? text.studentRole : text.teacherRole}
+                  </label>
+                ))}
+                <p>{text.roleHint}</p>
+              </fieldset>
+            )}
             {authError && <p className="auth-error" role="alert">{authError}</p>}
             <button className="auth-submit" type="submit" disabled={authBusy}>
               {authBusy ? '…' : authMode === 'login' ? text.login : text.register}
@@ -1313,40 +1331,33 @@ function App() {
         <a className="brand" href="#" aria-label="SpeakLab home">
           <span className="brand-mark">S</span><span>SpeakLab</span>
         </a>
-        <VivaSessionRail
-          chats={chats}
-          activeChatId={activeChatId}
-          progressXp={accountXp}
-          language={language}
-          labels={vivaUi}
-          onNew={(type) => void createNewChat(type)}
-          onSelect={(chatId) => void selectChat(chatId)}
-        />
-        <ReviewQueue
-          due={dueConcepts}
-          title={text.reviewDue}
-          disabled={isPracticeActive}
-          onReview={(topic, labels) => void createNewChat('viva', {
-            topic,
-            subject: '',
-            classGrade: null,
-            concepts: labels.slice(0, 8),
-          })}
-        />
-        <button
-          type="button"
-          className="teacher-mode-button"
-          disabled={isPracticeActive}
-          onClick={() => {
-            setTeacherOpen(true)
-            setSidebarOpen(false)
-          }}
-        >
-          <span aria-hidden="true">▦</span>{text.teacherMode}
-        </button>
+        {user.role === 'teacher' ? <div className="teacher-sidebar-spacer" /> : (
+          <>
+            <VivaSessionRail
+              chats={chats}
+              activeChatId={activeChatId}
+              progressXp={accountXp}
+              language={language}
+              labels={vivaUi}
+              onNew={(type) => void createNewChat(type)}
+              onSelect={(chatId) => void selectChat(chatId)}
+            />
+            <ReviewQueue
+              due={dueConcepts}
+              title={text.reviewDue}
+              disabled={isPracticeActive}
+              onReview={(topic, labels) => void createNewChat('viva', {
+                topic,
+                subject: '',
+                classGrade: null,
+                concepts: labels.slice(0, 8),
+              })}
+            />
+          </>
+        )}
         <div className="sidebar-account">
           <div className="avatar">{user.email.slice(0, 1).toUpperCase()}</div>
-          <div className="account-copy"><strong>{text.userLabel}</strong><span>{user.email}</span></div>
+          <div className="account-copy"><strong>{user.role === 'teacher' ? text.teacherRole : text.userLabel}</strong><span>{user.email}</span></div>
           <button type="button" className="signout-button" onClick={() => void handleSignOut()} title={text.signOut}>↗</button>
         </div>
       </aside>
@@ -1355,7 +1366,7 @@ function App() {
         <header className="chat-header">
           <button className="mobile-menu-button" type="button" onClick={() => setSidebarOpen(true)} aria-label="Open chats">☰</button>
           <div className="chat-header-title">
-            <strong>{activeChat?.title && activeChat.title !== 'New Viva' ? activeChat.title : currentViva?.topic || text.title}</strong>
+            <strong>{user.role === 'teacher' ? text.title : activeChat?.title && activeChat.title !== 'New Viva' ? activeChat.title : currentViva?.topic || text.title}</strong>
             <span>{text.subtitle}</span>
           </div>
           <label className="chat-language">
@@ -1367,8 +1378,8 @@ function App() {
         </header>
 
         <section className="viva-workspace" aria-live="polite">
-          {teacherOpen ? (
-            <TeacherPanel language={language} onClose={() => setTeacherOpen(false)} />
+          {user.role === 'teacher' ? (
+            <TeacherPanel language={language} />
           ) : phase === 'completed' && currentViva ? (
             <VivaScorecard
               practiceType={practiceType}

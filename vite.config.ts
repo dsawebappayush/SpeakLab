@@ -395,8 +395,11 @@ function liveTokenPlugin(
           ) {
             throw new StoreError('Enter your email and password.', 400)
           }
+          if (path === '/register' && body.role !== 'student' && body.role !== 'teacher') {
+            throw new StoreError('Choose whether this is a student or teacher account.', 400)
+          }
           const result = path === '/register'
-            ? store.register(body.email, body.password)
+            ? store.register(body.email, body.password, body.role === 'teacher' ? 'teacher' : 'student')
             : store.login(body.email, body.password)
           const secure = process.env.NODE_ENV === 'production' ? '; Secure' : ''
           response.setHeader(
@@ -433,6 +436,22 @@ function liveTokenPlugin(
       server.middlewares.use('/api/study-search', requireAuthenticated)
       server.middlewares.use('/api/viva-grounding', requireAuthenticated)
       server.middlewares.use('/api/live-token', requireAuthenticated)
+
+      // Practice is for student accounts only; teacher accounts use the assignment dashboard.
+      const requireStudent = (
+        request: IncomingMessage,
+        response: ServerResponse,
+        next: (error?: unknown) => void,
+      ) => {
+        if (authenticatedUsers.get(request)?.role !== 'student') {
+          sendJson(response, 403, { error: 'This is only available to student accounts.' })
+          return
+        }
+        next()
+      }
+      for (const route of ['/api/chats', '/api/progress', '/api/mastery', '/api/study-search', '/api/viva-grounding', '/api/live-token']) {
+        server.middlewares.use(route, requireStudent)
+      }
 
       server.middlewares.use('/api/chats', async (request, response, next) => {
         const user = authenticatedUsers.get(request)
@@ -594,6 +613,14 @@ function liveTokenPlugin(
         }
         const [code, resource] = (request.url ?? '/').split('?')[0].split('/').filter(Boolean)
         try {
+          // Creating, listing and viewing heatmaps is for teachers; opening a shared link is for students.
+          const teacherRoute = !code || resource === 'heatmap'
+          if (teacherRoute && user.role !== 'teacher') {
+            throw new StoreError('Only teacher accounts can manage assignments.', 403)
+          }
+          if (!teacherRoute && user.role !== 'student') {
+            throw new StoreError('Sign in with a student account to take this viva.', 403)
+          }
           const store = await storePromise
           if (request.method === 'GET' && !code) {
             sendJson(response, 200, { assignments: store.listAssignments(user.id) })

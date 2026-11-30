@@ -1,8 +1,11 @@
 import type { VivaGrounding, VivaState } from './viva'
 
+export type UserRole = 'student' | 'teacher'
+
 export interface User {
   id: string
   email: string
+  role: UserRole
 }
 
 export interface ChatSummary {
@@ -94,8 +97,8 @@ export function signIn(email: string, password: string): Promise<{ user: User }>
   return request('/api/auth/login', 'POST', { email, password })
 }
 
-export function signUp(email: string, password: string): Promise<{ user: User }> {
-  return request('/api/auth/register', 'POST', { email, password })
+export function signUp(email: string, password: string, role: UserRole): Promise<{ user: User }> {
+  return request('/api/auth/register', 'POST', { email, password, role })
 }
 
 export function signOut(): Promise<{ ok: boolean }> {

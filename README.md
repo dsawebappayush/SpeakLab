@@ -7,10 +7,25 @@ SpeakLab is a voice-first practice space for viva preparation, everyday speaking
 ### Quick start (5 minutes)
 
 1. Start the app (see [Run locally](#run-locally)) and open [http://localhost:5173](http://localhost:5173).
-2. Click **Create account**, enter an email and a password (10+ characters).
-3. Click **+ New Viva**, type a topic (for example `Class 10 electricity`), and click **Start Viva**.
+2. Click **Create account**, enter an email and a password (10+ characters), and choose **Student** or **Teacher** under **I am a**. The role is fixed for that account and can't be switched later (see [Student and teacher accounts](#student-and-teacher-accounts)).
+3. As a student, click **+ New Viva**, type a topic (for example `Class 10 electricity`), and click **Start Viva**.
 4. Allow microphone access and answer the examiner's questions out loud.
 5. Say “I’m done for today” or click **Finish practice** to get your scorecard.
+
+### Student and teacher accounts
+
+Every account is either a **Student** or a **Teacher**, chosen once on the **Create account** screen.
+
+| | Student account | Teacher account |
+|---|---|---|
+| What you see after signing in | Vivas, speaking practice, scorecards, XP, **Due for review** | Only the **Teacher dashboard** (create assignments, class heatmaps) |
+| Can practise vivas | ✅ | ❌ |
+| Can create assignments and see heatmaps | ❌ | ✅ |
+| Can open a teacher's assignment link | ✅ | ❌ |
+
+- There is no switch between the two. The server enforces it too: a student account can't call the teacher APIs, and a teacher account can't start a practice.
+- Need both? Use two accounts with different emails (for example, a teacher who also wants to try a viva).
+- Accounts created before roles were added are **Student** accounts.
 
 ### For students: practise, retry, and review
 
@@ -36,12 +51,13 @@ SpeakLab is a voice-first practice space for viva preparation, everyday speaking
 **Do a viva your teacher assigned**
 
 1. Open the link your teacher shared (it looks like `http://<host>/?assign=AbC12xYz`).
-2. Sign in or create an account. A new viva opens with the chapter already filled in.
+2. Sign in with your **Student** account (or create one). A new viva opens with the chapter already filled in.
+   If you're signed in as a teacher, the link does nothing; sign out and use a student account.
 3. Click **Start Viva** and answer as usual. Your teacher sees your results when you finish.
 
 ### For teachers: assign a viva and see class results
 
-1. Sign in with any account and click **▦ Teacher mode** at the bottom of the left sidebar.
+1. Create an account and choose **Teacher** under **I am a** (or sign in to your existing teacher account). The **Teacher dashboard** opens straight away.
 2. Fill in the form:
    - **Chapter or topic** (required), for example `Class 10 Electricity`
    - **Subject** and **NCERT class** (optional)
@@ -58,7 +74,7 @@ SpeakLab is a voice-first practice space for viva preparation, everyday speaking
    - each **row** is a student (by account email), each **column** is a concept
    - 🟩 green = defended · 🟨 amber = needs work · ⬜ grey = not reached yet
    - the bottom **Class defended** row shows what percentage of students defended each concept, so you can see which concept to re-teach
-5. Reopen **Teacher mode** any time to refresh the heatmap. Click **Back to practice** to return to your own vivas.
+5. Click the assignment name again any time to refresh the heatmap. Your assignments stay listed every time you sign in.
 
 ### FAQ
 
@@ -66,7 +82,8 @@ SpeakLab is a voice-first practice space for viva preparation, everyday speaking
 - **What does a heatmap cell show?** The student's latest result for that concept.
 - **Does a retry give XP?** Yes. A retry is a short session and earns XP with the usual formula.
 - **Where is this data stored?** In the same local SQLite database as everything else. The new tables (`concept_mastery`, `assignments`, `assignment_results`) are created automatically when the app starts; you don't need to run a migration.
-- **Who can be a teacher?** Any account. Teachers see the email address of each student who completed their assignment.
+- **Who can be a teacher?** Anyone who chose **Teacher** when creating their account. Teachers see the email address of each student who completed their assignment.
+- **I picked the wrong role.** Roles can't be changed. Create a new account with a different email and the right role.
 
 ## Run locally
 
